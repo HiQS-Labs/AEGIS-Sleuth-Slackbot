@@ -41,7 +41,7 @@ node skills/refine-reminders/refine-reminders.mjs prepare <backup.json> -- --env
 ```
 
 Flags after `--` go to `read-slack.sh`. Packets go to a private folder, `<backup>.refine/`. It prints
-which reminders have no readable thread. If that is most of them, fix access before going on: without
+which reminders have no readable thread, and how many threads held only one message. If either is most of them, fix access before going on: without
 the original message there is nothing to compare the wording with.
 
 ## 3. Run the reviewers
@@ -62,9 +62,11 @@ node skills/refine-reminders/refine-reminders.mjs plan <run-dir>
 
 A proposal is moved to `human` (left unchanged) when:
 
-- a close has no exact quote from the thread or a GitHub state, or it quotes the request itself;
-- a duplicate points at a reminder that is also proposed for closing;
-- a title fails the server's title contract, names something the source never mentions, or belongs to
+- a close has no exact quote from a message after the request, or from a closed or merged GitHub link, or
+  it only repeats the request;
+- a duplicate points at a reminder that is also proposed for closing, or that is not assigned to
+  everyone who owns the duplicate;
+- a title fails the server's title contract, is over 90 characters or 14 words, names something the source never mentions, or belongs to
   a reminder with several tasks (a retitle would delete the others);
 - the reviewer skipped a reminder, answered twice, or used an unknown verdict.
 
@@ -86,7 +88,7 @@ Show the operator the rows: old title, new title or the closing evidence, and th
 after they approve specific rows**, repeat the command with just those keys and `--apply` (before `--`).
 Approval covers those rows in that workspace only.
 
-The submit takes a fresh backup first and stops, sending nothing, if the wording or owners of a chosen
+The submit takes a fresh backup first and stops, sending nothing, if the wording, owners or GitHub links of a chosen
 reminder, or of the one kept in place of a duplicate, changed since the review. Only `--env`,
 `--env-file`, `--backup-dir` and `--tunnel` may follow `--`. It sends one batch, up to 100 reminders. `complete` keeps a completion record;
 `cancel` leaves none.

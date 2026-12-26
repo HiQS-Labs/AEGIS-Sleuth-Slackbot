@@ -4,6 +4,7 @@
 // propose; every rule that must hold whatever a model says is enforced here. This script never calls
 // Sleuth itself: the only write path is bulk-edit-reminders, and only with --apply.
 import { execFile, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,8 @@ const ThreadLimit = 12000;
 const MinQuote = 12;
 // each read is its own SSH login; sshd starts refusing at about ten at once.
 const ParallelReads = 4;
+// first line of each message in read-slack output.
+const MessageHeader = /^--- .*ts=(\d+\.\d+)$/m;
 
 function fail(ArgMessage) { throw new Error(ArgMessage); }
 function ReadJson(ArgPath) { return JSON.parse(fs.readFileSync(ArgPath, 'utf8')); }
@@ -42,10 +45,14 @@ function flatten(ArgText) { return String(ArgText ?? '').replace(/^\s*>+/gm, ' '
 /** Link to the message that triggered the reminder; the stored one wins over a rebuilt one. */
 function SourceLink(ArgRecord, ArgWorkspace) {
   const stored = SlackFormatUtils.ParseLegacyReminderContent(ArgRecord.ReminderMessageText).SourceUrl;
-  if(stored && /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\//.test(stored)) return stored.replace(/&amp;/g, '&');
-  if(!ArgRecord.OriginalChannelID || !ArgRecord.OriginalMessageID) return null;
-  const thread = ArgRecord.OriginalThreadTs ? `?thread_ts=${ArgRecord.OriginalThreadTs}` : '';
-  return `https://${ArgWorkspace}.slack.com/archives/${ArgRecord.OriginalChannelID}/p${ArgRecord.OriginalMessageID.replace('.', '')}${thread}`;
+  let link = stored?.replace(/&amp;/g, '&');
+  if(!link || !/^https:\/\/[a-z0-9-]+\.slack\.com\/archives\//.test(link)) {
+    if(!ArgRecord.OriginalChannelID || !ArgRecord.OriginalMessageID) return null;
+    link = `https://${ArgWorkspace}.slack.com/archives/${ArgRecord.OriginalChannelID}/p${ArgRecord.OriginalMessageID.replace('.', '')}`;
+  }
+  // stored links leave the thread out; without it Slack returns only that one reply, not the thread.
+  if(ArgRecord.OriginalThreadTs && !/[?&]thread_ts=/.test(link)) link += `${link.includes('?') ? '&' : '?'}thread_ts=${ArgRecord.OriginalThreadTs}`;
+  return link;
 }
 
 async function ReadThreadAsync(ArgLink, ArgFlags) {
@@ -100,6 +107,7 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
       key: `R${String(ArgIndex + 1).padStart(2, '0')}`,
       ReminderID: ArgRecord.ReminderID,
       AssigneeIDs: ArgRecord.AssigneeIDs ?? null,
+      GitHubUrls: ArgRecord.GitHubUrls ?? null,
       title: SlackFormatUtils.ExtractReminderTitle(text),
       tasks: tasks.length,
       state: ArgRecord.State ?? null,
@@ -118,12 +126,14 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
   const index = rows.map(({ key, title, channel, created, owners }) => ({ key, title, channel, created, owners }));
   for(let reviewer = 1; reviewer <= ArgReviewers; reviewer++) {
     const mine = rows.filter((_ArgRow, ArgIndex) => ArgIndex % ArgReviewers === reviewer - 1)
-      .map(({ ReminderID: _ArgId, AssigneeIDs: _ArgOwners, ...ArgRest }) => ArgRest);
+      .map(({ ReminderID: _ArgId, AssigneeIDs: _ArgOwners, GitHubUrls: _ArgUrls, ...ArgRest }) => ArgRest);
     // every reviewer sees all titles, so a duplicate in somebody else's packet can still be named.
     WritePrivate(path.join(RunDir, `packet-${reviewer}.json`), { today: new Date().toISOString().slice(0, 10), review: mine, AllReminders: index });
   }
   const unread = rows.filter(ArgRow => !ArgRow.thread);
   console.log(`prepared: ${rows.length} reminders, ${ArgReviewers} packets, ${rows.length - unread.length} with their source thread → ${RunDir}`);
+  // a thread of one message is normal for a new top-level post; many of them means reads went wrong.
+  console.log(`only one message in the thread: ${rows.filter(ArgRow => ArgRow.thread && ArgRow.thread.split(/^--- .*ts=\d+\.\d+$/m).length === 2).length}`);
   for(const row of unread) console.log(`  no thread ${row.key}  ${row.ThreadError}`);
 }
 
@@ -145,6 +155,9 @@ function TitleProblem(ArgRow, ArgTitle) {
   if(content.WriterMarkerIndex === -1 && content.Lines.length > 1) return 'has no task section; a retitle would erase the quoted message';
   const check = TitleContract.ValidateReminderTitle(ArgTitle);
   if(!check.ok) return `title refused by the title contract (${check.reasons.join(', ')})`;
+  // the contract only shortens or reports long titles; a reviewer's title is never cut for it.
+  if(ArgTitle.length > TitleContract.TITLE_MAX_CHARS || TitleContract.CountTitleWords(ArgTitle) > TitleContract.TITLE_MAX_WORDS)
+    return `title is over ${TitleContract.TITLE_MAX_CHARS} characters or ${TitleContract.TITLE_MAX_WORDS} words`;
   const invented = TaskGrounding.UngroundedTerms(ArgTitle, `${ArgRow.text}\n${ArgRow.thread ?? ''}\n${ArgRow.github.join('\n')}`);
   return invented.length ? `title names something the source never mentions: ${invented.join(', ')}` : null;
 }
@@ -154,18 +167,32 @@ function DroppedNote(ArgText) {
   return (SlackFormatUtils.ParseLegacyReminderContent(ArgText).TaskBlock ?? '').split('\n').slice(1).map(ArgLine => ArgLine.trim()).filter(Boolean).join(' ');
 }
 
-function CloseProblem(ArgRow, ArgItem, ArgItems) {
+/** Messages posted after the request, each with its header line; only these can show what happened next. */
+function LaterMessages(ArgRow) {
+  if(!ArgRow.thread || !ArgRow.SourceTs) return [];
+  return ArgRow.thread.split(/^(?=--- .*ts=\d+\.\d+$)/m).filter(ArgMessage => Number(ArgMessage.match(MessageHeader)?.[1]) > Number(ArgRow.SourceTs));
+}
+
+function CloseProblem(ArgRow, ArgItem, ArgItems, ArgRows) {
   if(ArgItem.verdict === 'cancel' && ArgItem.duplicateOf) {
     const target = ArgItems.get(ArgItem.duplicateOf);
     if(ArgItem.duplicateOf === ArgRow.key || !target) return `duplicateOf ${ArgItem.duplicateOf} is not another reminder in this run`;
     // two reviewers can each call the other's reminder the duplicate; closing both loses the task.
-    return ['complete', 'cancel'].includes(target.verdict) ? `its duplicate ${ArgItem.duplicateOf} is proposed for closing too` : null;
+    if(['complete', 'cancel'].includes(target.verdict)) return `its duplicate ${ArgItem.duplicateOf} is proposed for closing too`;
+    // closing it must not take the task away from somebody who is not on the one that stays.
+    const kept = ArgRows.find(ArgOther => ArgOther.key === ArgItem.duplicateOf);
+    const lost = ArgRow.owners.filter(ArgOwner => !kept.owners.includes(ArgOwner));
+    return lost.length ? `${lost.join(', ')} would lose it; ${ArgItem.duplicateOf} is not assigned to them` : null;
   }
   const quote = flatten(ArgItem.evidence);
   if(quote.length < MinQuote) return 'no quoted evidence for closing it';
-  if(![ArgRow.thread, ...ArgRow.github].some(ArgSource => flatten(ArgSource).includes(quote))) return 'the quoted evidence is not in the source thread or GitHub states';
-  if(flatten(ArgRow.text).includes(quote)) return 'the quoted evidence is the request itself, not proof that it is done';
-  return null;
+  // an open or unreadable link proves nothing.
+  if(ArgRow.github.some(ArgLine => /^\S+: (?:merged|closed)\b/.test(ArgLine) && flatten(ArgLine).includes(quote))) return null;
+  if(!LaterMessages(ArgRow).some(ArgMessage => flatten(ArgMessage).includes(quote))) return 'the quoted evidence is not in a message after the request, or in a closed GitHub link';
+  const body = flatten(String(ArgItem.evidence).replace(MessageHeader, ''));
+  if(!body) return 'the quoted evidence is only a message header';
+  // Sleuth's own confirmation and later replies can repeat the request.
+  return body.length >= MinQuote && flatten(ArgRow.text).includes(body) ? 'the quoted evidence repeats the request, not proof that it is done' : null;
 }
 
 /** Checked rows, always recomputed from the reviewers' files so nothing stale or edited is submitted. */
@@ -196,7 +223,7 @@ function evaluate(ArgRunDir) {
       const problem = TitleProblem(ArgRow, NewTitle);
       return problem ? { ...result, action: 'human', problem: `retitle to "${NewTitle}": ${problem}` } : { ...result, action: 'retitle', NewTitle };
     }
-    const problem = CloseProblem(ArgRow, item, items);
+    const problem = CloseProblem(ArgRow, item, items, run.rows);
     return problem ? { ...result, action: 'human', problem: `${item.verdict}: ${problem}` } : { ...result, action: item.verdict };
   });
   return { run, rows, notes };
@@ -240,16 +267,19 @@ function submit(ArgRunDir, ArgKeys, ArgApply, ArgFlags) {
   // what each decision relied on: the reminder itself and, for a duplicate, the one that stays.
   // due dates are left out: Sleuth moves them itself every time it re-posts a reminder.
   const relied = new Set(chosen.flatMap(ArgRow => ArgRow.action === 'cancel' && ArgRow.duplicateOf ? [ArgRow.key, ArgRow.duplicateOf] : [ArgRow.key]));
-  const ExpectPath = path.join(ArgRunDir, 'expect.json');
+  // its own file per submit: two at once must not check each other's rows.
+  const ExpectPath = path.join(ArgRunDir, `expect-${randomUUID()}.json`);
   WritePrivate(ExpectPath, run.rows.filter(ArgRow => relied.has(ArgRow.key))
-    .map(({ ReminderID, text, AssigneeIDs }) => ({ ReminderID, ReminderMessageText: text, AssigneeIDs })));
+    .map(({ ReminderID, text, AssigneeIDs, GitHubUrls }) => ({ ReminderID, ReminderMessageText: text, AssigneeIDs, GitHubUrls })));
   const args = [
     '--workspace', run.workspace, '--expect', ExpectPath, '--reason', 'refine-reminders review', ...ArgFlags,
     ...chosen.flatMap(ArgRow => ArgRow.action === 'retitle' ? ['--retitle', `${ArgRow.ReminderID}=${ArgRow.NewTitle}`] : [`--${ArgRow.action}`, ArgRow.ReminderID]),
   ];
-  RunBulkEdit([...args, '--dry-run']);
-  if(!ArgApply) return console.log('dry run only. Repeat with --apply once the operator has approved these rows.');
-  RunBulkEdit(args);
+  try {
+    RunBulkEdit([...args, '--dry-run']);
+    if(ArgApply) RunBulkEdit(args);
+    else console.log('dry run only. Repeat with --apply once the operator has approved these rows.');
+  } finally { fs.rmSync(ExpectPath); }
 }
 
 async function MainAsync(ArgV) {

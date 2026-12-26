@@ -21,7 +21,7 @@ describe('refine-reminders', () => {
     '--- Dec 3, 2026, 9:00 AM UTC · Bob · ts=1.000003', 'done', '',
   ].join('\n');
   const text = (...ArgTasks) => `<@U1> - please follow up on <https://test-ws.slack.com/archives/C1/p1700000000000001|this>:\n>Can someone deploy the billing export fix?\n\nKey task(s):\n${ArgTasks.map(ArgTask => `• ${ArgTask}`).join('\n')}`;
-  const record = (ArgId, ...ArgTasks) => ({ ReminderID: `${ArgId.repeat(8)}-1111`, State: 'scheduled', AssigneeIDs: ['U1'], ReminderMessageText: text(...ArgTasks) });
+  const record = (ArgId, ...ArgTasks) => ({ ReminderID: `${ArgId.repeat(8)}-1111`, State: 'scheduled', AssigneeIDs: ['U1'], OriginalMessageID: '1.000001', ReminderMessageText: text(...ArgTasks) });
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'refine-reminders-'));
@@ -81,13 +81,15 @@ describe('refine-reminders', () => {
   });
 
   test('different threads are read at the same time without getting in each other\'s way', () => {
-    // slow enough that all four reads overlap.
-    fs.writeFileSync(path.join(directory, 'ssh'), `#!/bin/sh\nsleep 0.3\ncat "${directory}/thread.txt"\n`, { mode: 0o755 });
+    // slow enough that all four reads overlap; each answers with the thread it was asked for.
+    fs.writeFileSync(path.join(directory, 'ssh'), '#!/bin/sh\nsleep 0.3\nfor last; do :; done\necho "asked: $last"\n', { mode: 0o755 });
     const records = ['a', 'b', 'c', 'd'].map((ArgId, ArgIndex) => {
       const base = record(ArgId, 'Deploy it');
       return { ...base, ReminderMessageText: base.ReminderMessageText.replace('p1700000000000001', `p170000000000000${ArgIndex + 2}`) };
     });
     expect(review(records, []).stdout).toContain('4 reminders, 1 packets, 4 with their source thread');
+    const { review: rows } = JSON.parse(fs.readFileSync(path.join(RunDir, 'packet-1.json'), 'utf8'));
+    rows.forEach((ArgRow, ArgIndex) => expect(ArgRow.thread).toContain(`'1700000000.00000${ArgIndex + 2}'`));
   });
 
   test('closing needs a real quote that is not the request itself', () => {
@@ -100,9 +102,38 @@ describe('refine-reminders', () => {
     const { stdout } = run('plan', RunDir);
     expect(stdout).toContain('reminders=4 retitle=0 complete=1 cancel=0 human=3 keep=0');
     expect(stdout).toMatch(/^complete R01/m);
-    expect(stdout).toContain('not in the source thread');
-    expect(stdout).toContain('the request itself');
+    expect(stdout).toContain('not in a message after the request');
     expect(stdout).toContain('no quoted evidence');
+  });
+
+  test('a reminder made from a reply is reviewed with its whole thread', () => {
+    fs.writeFileSync(path.join(directory, 'ssh'), '#!/bin/sh\nfor last; do :; done\necho "asked: $last"\n', { mode: 0o755 });
+    review([{ ...record('a', 'Do it'), OriginalThreadTs: '1690000000.000009' }], []);
+    expect(JSON.parse(fs.readFileSync(path.join(RunDir, 'packet-1.json'), 'utf8')).review[0].thread).toContain("'1690000000.000009'");
+  });
+
+  test('a short later reply counts with its header; the request, its header or a bare header do not', () => {
+    const [request, , , , , , done] = thread.split('\n');
+    fs.writeFileSync(path.join(directory, 'thread.txt'), `${thread}\n--- Dec 4, 2026, 9:00 AM UTC · Sleuth · ts=1.000004\nTasks: Deploy the billing export fix\n`);
+    review(['a', 'b', 'c', 'd', 'e'].map(ArgId => record(ArgId, 'Deploy the billing export fix')), [
+      { key: 'R01', verdict: 'complete', evidence: `${done}\ndone` },
+      { key: 'R02', verdict: 'complete', evidence: `${request}\nCan someone deploy the billing export fix?` },
+      { key: 'R03', verdict: 'complete', evidence: done },
+      { key: 'R04', verdict: 'complete', evidence: 'Deploy the billing export fix' },
+      { key: 'R05', verdict: 'complete', evidence: 'Can someone deploy the billing export fix?' },
+    ]);
+    const { stdout } = run('plan', RunDir);
+    expect(stdout).toContain('complete=1 cancel=0 human=4');
+    expect(stdout).toMatch(/^complete R01/m);
+    expect(stdout).toContain('only a message header');
+    expect(stdout).toContain('repeats the request');
+  });
+
+  test('the request is not proof even when the stored reminder does not quote it', () => {
+    // long requests are stored without their text.
+    const base = record('a', 'Ship it');
+    review([{ ...base, ReminderMessageText: base.ReminderMessageText.replace(/>Can.*/, '') }], [{ key: 'R01', verdict: 'complete', evidence: 'Can someone deploy the billing export fix?' }]);
+    expect(run('plan', RunDir).stdout).toContain('complete=0 cancel=0 human=1');
   });
 
   test('a reminder whose thread could not be read is never closed on a quote', () => {
@@ -113,9 +144,11 @@ describe('refine-reminders', () => {
   });
 
   test('a linked issue state found by retire-closed-issue-reminders counts as evidence', () => {
-    fs.writeFileSync(`${BackupPath}.closed-issues.json`, JSON.stringify([{ ReminderID: 'aaaaaaaa-1111', links: [{ ref: 'o/r/7', state: 'closed', stateReason: 'completed', title: 'Export bug' }] }]));
-    review([record('a', 'Deploy it')], [{ key: 'R01', verdict: 'complete', evidence: 'o/r/7: closed (completed) Export bug' }]);
-    expect(run('plan', RunDir).stdout).toContain('complete=1');
+    fs.writeFileSync(`${BackupPath}.closed-issues.json`, JSON.stringify([{ ReminderID: 'aaaaaaaa-1111', links: [{ ref: 'o/r/7', state: 'closed', stateReason: 'completed', title: 'Export bug' }] }, { ReminderID: 'bbbbbbbb-1111', links: [{ ref: 'o/r/8', state: 'open', title: 'Import bug' }] }]));
+    review([record('a', 'Deploy it'), record('b', 'Deploy it')], [
+      { key: 'R01', verdict: 'complete', evidence: 'o/r/7: closed (completed) Export bug' }, { key: 'R02', verdict: 'complete', evidence: 'o/r/8: open Import bug' },
+    ]);
+    expect(run('plan', RunDir).stdout).toMatch(/complete=1 cancel=0 human=1[^]*^complete R01/m);
   });
 
   test('two reviewers naming each other as the duplicate cannot close both reminders', () => {
@@ -127,15 +160,22 @@ describe('refine-reminders', () => {
     expect(run('plan', RunDir).stdout).toContain('cancel=1 human=0 keep=1');
   });
 
+  test('a duplicate is not canceled when one of its owners is not on the reminder that stays', () => {
+    review([{ ...record('a', 'Deploy it'), AssigneeIDs: ['U1', 'U2'] }, record('b', 'Deploy the fix')], [{ key: 'R01', verdict: 'cancel', duplicateOf: 'R02' }, { key: 'R02', verdict: 'keep' }]);
+    expect(run('plan', RunDir).stdout).toContain('U2 would lose it; R02 is not assigned to them');
+  });
+
   test('a retitle never drops tasks, breaks the title contract or invents a name', () => {
-    review([record('a', 'Do it\n  _Waiting on finance._'), record('b', 'Deploy one', 'Deploy two'), record('c', 'Do it'), record('d', 'Do it')], [
+    review([record('a', 'Do it\n  _Waiting on finance._'), record('b', 'Deploy one', 'Deploy two'), record('c', 'Do it'), record('d', 'Do it'), record('e', 'Do it')], [
       { key: 'R01', verdict: 'retitle', title: 'Deploy the billing export fix' },
       { key: 'R02', verdict: 'retitle', title: 'Deploy the billing export fix' },
       { key: 'R03', verdict: 'retitle', title: 'Deploy the billing export fix to Acme' },
       { key: 'R04', verdict: 'retitle', title: 'Deploy' },
+      { key: 'R05', verdict: 'retitle', title: 'Deploy the billing export fix and then deploy the billing export fix again and once more' },
     ]);
     const { stdout } = run('plan', RunDir);
-    expect(stdout).toContain('retitle=1 complete=0 cancel=0 human=3');
+    expect(stdout).toContain('retitle=1 complete=0 cancel=0 human=4');
+    expect(stdout).toContain('or 14 words');
     expect(stdout).toContain('loses note  _Waiting on finance._');
     expect(stdout).toContain('holds 2 tasks');
     expect(stdout).toContain('never mentions: Acme');
@@ -180,6 +220,13 @@ describe('refine-reminders', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('changed or gone since the review: aaaaaaaa');
     expect(fs.existsSync(posts)).toBe(false);
+  });
+
+  test('new GitHub links after the review stop the send, and no check file is left behind', () => {
+    review([record('a', 'Do it')], [{ key: 'R01', verdict: 'complete', evidence: quote }]);
+    fs.writeFileSync(live, JSON.stringify([{ ...record('a', 'Do it'), GitHubUrls: ['https://github.com/o/r/issues/9'] }]));
+    expect(Submit('--only', 'R01', '--apply').stderr).toContain('changed or gone since the review');
+    expect(fs.readdirSync(RunDir).filter(ArgName => ArgName.startsWith('expect'))).toEqual([]);
   });
 
   test('an edit or a new owner between the dry run and the send stops the send', () => {
