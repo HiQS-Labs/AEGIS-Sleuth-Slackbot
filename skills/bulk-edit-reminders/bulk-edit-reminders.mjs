@@ -15,7 +15,7 @@ const USAGE = `usage: bulk-edit-reminders.mjs [backup] [--complete id,...] [--ca
        [--retitle id="Title"] [--force-title] [--reschedule id=ISO-date] [--reassign id=U1,U2]
        [--set-links id='["https://github.com/owner/repo/issues/1"]']
        [--create '{"title":…,"dueDate":…,"channelId":…,"assigneeIds":[…]}'] [--reason "text"]
-       [--workspace name] [--env prod|dev] [--env-file path] [--backup-dir dir] [--replay request.json] [--tunnel] [--dry-run]
+       [--workspace name] [--env prod|dev] [--env-file path] [--backup-dir dir] [--replay request.json] [--expect file.json] [--tunnel] [--dry-run]
 
 Invoke as node -- <script> to keep Node from consuming CLI --env-file.
 IDs may be full ReminderIDs or unique prefixes of at least 8 characters.
@@ -55,6 +55,7 @@ function ParseArgs(ArgV) {
         break;
       }
       case '--replay': Options.replay = Next(); break;
+      case '--expect': Options.expect = Next(); break;
       case '--reassign': {
         const [id, ids] = SplitPair(Flag, Next());
         Options.edits.push({ id, action: 'reassign', fields: { assigneeIds: ids.split(',').map(Item => Item.trim()).filter(Boolean) } });
@@ -259,6 +260,16 @@ async function MainAsync() {
   fs.writeFileSync(BackupPath, JSON.stringify(Records, null, 2), { mode: 0o600, flag: 'wx' });
   console.log(`backup: ${Records.length} records → ${BackupPath}`);
   if(Options.backupOnly) return 0;
+
+  // the caller decided on an earlier read: stop if any record it relied on has changed or gone. Checked
+  // on the read right before the POST, so an edit made after a dry run is caught too.
+  if(Options.expect) {
+    const Stale = JSON.parse(fs.readFileSync(Options.expect, 'utf8')).filter(Expected => {
+      const Current = Records.find(Record => Record.ReminderID === Expected.ReminderID);
+      return !Current || Object.keys(Expected).some(Field => JSON.stringify(Current[Field] ?? null) !== JSON.stringify(Expected[Field] ?? null));
+    });
+    if(Stale.length) throw new Error(`changed or gone since the review: ${Stale.map(Item => Item.ReminderID.slice(0, 8)).join(', ')}; nothing was sent`);
+  }
 
   // 2. resolve against the backup and show what will change.
   const Resolved = Replay ? [] : ResolveIds(Requested, Records);

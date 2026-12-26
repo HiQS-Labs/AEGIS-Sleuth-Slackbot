@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('fs');
@@ -34,7 +35,8 @@ describe('refine-reminders', () => {
       globalThis.fetch = async (_url, options) => {
         const body = options.body ? JSON.parse(options.body) : null;
         if(body) fs.appendFileSync(${JSON.stringify(posts)}, JSON.stringify(body) + '\\n');
-        const data = body ? { results: body.actions.map(item => ({ ...item, status: 'updated' })), counts: {} } : JSON.parse(fs.readFileSync(${JSON.stringify(live)}, 'utf8'));
+        else fs.appendFileSync(${JSON.stringify(path.join(directory, 'gets.log'))}, 'x');
+        const data = body ? { results: body.actions.map(item => ({ ...item, status: 'updated' })), counts: {} } : JSON.parse(fs.readFileSync(fs.existsSync(${JSON.stringify(live + '.later')}) && fs.readFileSync(${JSON.stringify(path.join(directory, 'gets.log'))}, 'utf8').length > 1 ? ${JSON.stringify(live + '.later')} : ${JSON.stringify(live)}, 'utf8'));
         return { ok: true, status: 200, json: async () => ({ success: true, data }) };
       };`);
   });
@@ -176,7 +178,32 @@ describe('refine-reminders', () => {
     fs.writeFileSync(live, JSON.stringify([record('a', 'Deploy the second fix too')]));
     const result = Submit('--only', 'R01', '--apply');
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('changed since the review: R01');
+    expect(result.stderr).toContain('changed or gone since the review: aaaaaaaa');
+    expect(fs.existsSync(posts)).toBe(false);
+  });
+
+  test('an edit or a new owner between the dry run and the send stops the send', () => {
+    review([record('a', 'Do it')], [{ key: 'R01', verdict: 'complete', evidence: quote }]);
+    fs.writeFileSync(`${live}.later`, JSON.stringify([{ ...record('a', 'Do it'), AssigneeIDs: ['U2'] }]));
+    const result = Submit('--only', 'R01', '--apply');
+    expect(result.stdout).toContain('nothing was sent');
+    expect(result.stderr).toContain('changed or gone since the review');
+    expect(fs.existsSync(posts)).toBe(false);
+  });
+
+  test('a duplicate is not canceled once the reminder kept in its place is gone', () => {
+    const records = [record('a', 'Deploy it'), record('b', 'Deploy the fix')];
+    review(records, [{ key: 'R01', verdict: 'cancel', duplicateOf: 'R02' }, { key: 'R02', verdict: 'keep' }]);
+    expect(Submit('--only', 'R01').status).toBe(0);
+    fs.writeFileSync(live, JSON.stringify([records[0]]));
+    expect(Submit('--only', 'R01', '--apply').stderr).toContain('gone since the review: bbbbbbbb');
+    expect(fs.existsSync(posts)).toBe(false);
+  });
+
+  test('an action passed through after -- is refused', () => {
+    review([record('a', 'Do it'), record('b', 'Do it')], [{ key: 'R01', verdict: 'complete', evidence: quote }, { key: 'R02', verdict: 'keep' }]);
+    const result = run('submit', RunDir, '--only', 'R01', '--apply', '--', '--backup-dir', directory, '--cancel', 'bbbbbbbb-1111');
+    expect(result.stderr).toContain('--cancel cannot be passed through');
     expect(fs.existsSync(posts)).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import SlackFormatUtils from '../../src/slack-format-utils.js';
 import TitleContract from '../../src/reminder-title-contract.js';
 import TaskGrounding from '../../src/task-grounding.js';
 
-const USAGE = `usage: refine-reminders.mjs prepare <backup.json> [--reviewers 4] [-- <read-slack.sh connection flags>]
+const usage = `usage: refine-reminders.mjs prepare <backup.json> [--reviewers 4] [-- <read-slack.sh connection flags>]
        refine-reminders.mjs plan <run-dir>
        refine-reminders.mjs submit <run-dir> --only R01,R02 [--apply] [-- <bulk-edit-reminders.mjs flags>]
 
@@ -20,16 +20,18 @@ prepare  writes packet-N.json per reviewer into <backup>.refine/ (private).
 plan     checks verdicts-N.json (each reviewer's reply) and prints what is proposed.
 submit   dry-runs the approved rows through bulk-edit-reminders; --apply then sends them.`;
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const READ_SLACK = path.join(HERE, '../read-slack/read-slack.sh');
-const BULK_EDIT = path.join(HERE, '../bulk-edit-reminders/bulk-edit-reminders.mjs');
-const VERDICTS = ['keep', 'retitle', 'complete', 'cancel', 'unsure'];
+// connection settings only: an action passed here would skip the review and --only.
+const ForwardedFlags = { '--env': true, '--env-file': true, '--backup-dir': true, '--tunnel': false };
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ReadSlackPath = path.join(here, '../read-slack/read-slack.sh');
+const BulkEditPath = path.join(here, '../bulk-edit-reminders/bulk-edit-reminders.mjs');
+const verdicts = ['keep', 'retitle', 'complete', 'cancel', 'unsure'];
 // long threads keep their start (the request) and their end (the outcome).
-const THREAD_LIMIT = 12000;
+const ThreadLimit = 12000;
 // shorter quotes ("yes", "done") match almost any thread; reviewers add the message header line.
-const MIN_QUOTE = 12;
+const MinQuote = 12;
 // each read is its own SSH login; sshd starts refusing at about ten at once.
-const PARALLEL_READS = 4;
+const ParallelReads = 4;
 
 function fail(ArgMessage) { throw new Error(ArgMessage); }
 function ReadJson(ArgPath) { return JSON.parse(fs.readFileSync(ArgPath, 'utf8')); }
@@ -48,19 +50,19 @@ function SourceLink(ArgRecord, ArgWorkspace) {
 
 async function ReadThreadAsync(ArgLink, ArgFlags) {
   let text;
-  try { text = (await promisify(execFile)('bash', [READ_SLACK, ArgLink, ...ArgFlags], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 })).stdout.trim(); }
+  try { text = (await promisify(execFile)('bash', [ReadSlackPath, ArgLink, ...ArgFlags], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 })).stdout.trim(); }
   catch(error) { return { error: (error.stderr || error.message).trim().slice(0, 200) }; }
   if(!text) return { error: 'the source thread is empty' };
-  if(text.length <= THREAD_LIMIT) return { text };
-  const half = THREAD_LIMIT / 2;
-  return { text: `${text.slice(0, half)}\n[… ${text.length - THREAD_LIMIT} characters omitted …]\n${text.slice(-half)}` };
+  if(text.length <= ThreadLimit) return { text };
+  const half = ThreadLimit / 2;
+  return { text: `${text.slice(0, half)}\n[… ${text.length - ThreadLimit} characters omitted …]\n${text.slice(-half)}` };
 }
 
 /** Link → thread for every distinct link, a few at a time. */
 async function ReadThreadsAsync(ArgLinks, ArgFlags) {
   const queue = [...new Set(ArgLinks.filter(Boolean))];
   const threads = new Map();
-  await Promise.all(Array.from({ length: PARALLEL_READS }, async () => {
+  await Promise.all(Array.from({ length: ParallelReads }, async () => {
     for(let link = queue.shift(); link; link = queue.shift()) threads.set(link, await ReadThreadAsync(link, ArgFlags));
   }));
   return threads;
@@ -97,6 +99,7 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
       // short keys: a reviewer copies these back far more reliably than UUIDs.
       key: `R${String(ArgIndex + 1).padStart(2, '0')}`,
       ReminderID: ArgRecord.ReminderID,
+      AssigneeIDs: ArgRecord.AssigneeIDs ?? null,
       title: SlackFormatUtils.ExtractReminderTitle(text),
       tasks: tasks.length,
       state: ArgRecord.State ?? null,
@@ -115,7 +118,7 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
   const index = rows.map(({ key, title, channel, created, owners }) => ({ key, title, channel, created, owners }));
   for(let reviewer = 1; reviewer <= ArgReviewers; reviewer++) {
     const mine = rows.filter((_ArgRow, ArgIndex) => ArgIndex % ArgReviewers === reviewer - 1)
-      .map(({ ReminderID: _ArgId, ...ArgRest }) => ArgRest);
+      .map(({ ReminderID: _ArgId, AssigneeIDs: _ArgOwners, ...ArgRest }) => ArgRest);
     // every reviewer sees all titles, so a duplicate in somebody else's packet can still be named.
     WritePrivate(path.join(RunDir, `packet-${reviewer}.json`), { today: new Date().toISOString().slice(0, 10), review: mine, AllReminders: index });
   }
@@ -159,7 +162,7 @@ function CloseProblem(ArgRow, ArgItem, ArgItems) {
     return ['complete', 'cancel'].includes(target.verdict) ? `its duplicate ${ArgItem.duplicateOf} is proposed for closing too` : null;
   }
   const quote = flatten(ArgItem.evidence);
-  if(quote.length < MIN_QUOTE) return 'no quoted evidence for closing it';
+  if(quote.length < MinQuote) return 'no quoted evidence for closing it';
   if(![ArgRow.thread, ...ArgRow.github].some(ArgSource => flatten(ArgSource).includes(quote))) return 'the quoted evidence is not in the source thread or GitHub states';
   if(flatten(ArgRow.text).includes(quote)) return 'the quoted evidence is the request itself, not proof that it is done';
   return null;
@@ -184,7 +187,7 @@ function evaluate(ArgRunDir) {
     const result = { key: ArgRow.key, ReminderID: ArgRow.ReminderID, title: ArgRow.title, text: ArgRow.text, evidence: item?.evidence ?? '', duplicateOf: item?.duplicateOf ?? null };
     if(!item) return { ...result, action: 'human', problem: 'the reviewer gave no verdict' };
     if(repeated.has(ArgRow.key)) return { ...result, action: 'human', problem: 'the reviewer gave more than one verdict' };
-    if(!VERDICTS.includes(item.verdict)) return { ...result, action: 'human', problem: `unknown verdict '${item.verdict}'` };
+    if(!verdicts.includes(item.verdict)) return { ...result, action: 'human', problem: `unknown verdict '${item.verdict}'` };
     if(item.verdict === 'keep') return { ...result, action: 'keep' };
     if(item.verdict === 'unsure') return { ...result, action: 'human', problem: `reviewer unsure: ${item.evidence || 'no reason given'}` };
     if(item.verdict === 'retitle') {
@@ -216,14 +219,17 @@ function plan(ArgRunDir) {
 }
 
 function RunBulkEdit(ArgArgs) {
-  const result = spawnSync(process.execPath, ['--', BULK_EDIT, ...ArgArgs], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['--', BulkEditPath, ...ArgArgs], { encoding: 'utf8' });
   process.stdout.write(result.stdout ?? '');
   process.stderr.write(result.stderr ?? '');
   if(result.status !== 0) fail(`bulk-edit-reminders exited ${result.status}`);
-  return result.stdout;
 }
 
 function submit(ArgRunDir, ArgKeys, ArgApply, ArgFlags) {
+  for(let index = 0; index < ArgFlags.length; index++) {
+    if(!Object.hasOwn(ForwardedFlags, ArgFlags[index])) fail(`${ArgFlags[index]} cannot be passed through; only ${Object.keys(ForwardedFlags).join(', ')}`);
+    if(ForwardedFlags[ArgFlags[index]]) index++;
+  }
   if(ArgKeys.length === 0) fail('--only must name the approved keys, e.g. --only R01,R07');
   const { run, rows } = evaluate(ArgRunDir);
   const chosen = [...new Set(ArgKeys)].map(ArgKey => {
@@ -231,15 +237,17 @@ function submit(ArgRunDir, ArgKeys, ArgApply, ArgFlags) {
     if(!row || !['retitle', 'complete', 'cancel'].includes(row.action)) fail(`${ArgKey} has no checked action to submit${row?.problem ? ` (${row.problem})` : ''}`);
     return row;
   });
+  // what each decision relied on: the reminder itself and, for a duplicate, the one that stays.
+  // due dates are left out: Sleuth moves them itself every time it re-posts a reminder.
+  const relied = new Set(chosen.flatMap(ArgRow => ArgRow.action === 'cancel' && ArgRow.duplicateOf ? [ArgRow.key, ArgRow.duplicateOf] : [ArgRow.key]));
+  const ExpectPath = path.join(ArgRunDir, 'expect.json');
+  WritePrivate(ExpectPath, run.rows.filter(ArgRow => relied.has(ArgRow.key))
+    .map(({ ReminderID, text, AssigneeIDs }) => ({ ReminderID, ReminderMessageText: text, AssigneeIDs })));
   const args = [
-    '--workspace', run.workspace, '--reason', 'refine-reminders review', ...ArgFlags,
+    '--workspace', run.workspace, '--expect', ExpectPath, '--reason', 'refine-reminders review', ...ArgFlags,
     ...chosen.flatMap(ArgRow => ArgRow.action === 'retitle' ? ['--retitle', `${ArgRow.ReminderID}=${ArgRow.NewTitle}`] : [`--${ArgRow.action}`, ArgRow.ReminderID]),
   ];
-  const output = RunBulkEdit([...args, '--dry-run']);
-  // the dry run just took a fresh backup; a reminder edited since the review needs a new review.
-  const fresh = ReadJson(output.match(/^backup: \d+ records → (.+)$/m)?.[1] ?? fail('no backup path in the dry-run output'));
-  const changed = chosen.filter(ArgRow => fresh.find(ArgRecord => ArgRecord.ReminderID === ArgRow.ReminderID)?.ReminderMessageText !== ArgRow.text);
-  if(changed.length) fail(`changed since the review: ${changed.map(ArgRow => ArgRow.key).join(', ')}; nothing was sent`);
+  RunBulkEdit([...args, '--dry-run']);
   if(!ArgApply) return console.log('dry run only. Repeat with --apply once the operator has approved these rows.');
   RunBulkEdit(args);
 }
@@ -249,19 +257,19 @@ async function MainAsync(ArgV) {
   const own = split === -1 ? ArgV : ArgV.slice(0, split);
   const flags = split === -1 ? [] : ArgV.slice(split + 1);
   const [command, target, ...rest] = own;
-  if(!command || command === '-h' || command === '--help') return console.log(USAGE);
+  if(!command || command === '-h' || command === '--help') return console.log(usage);
   const options = { reviewers: 4, only: [], apply: false };
   for(let index = 0; index < rest.length; index++) {
     if(rest[index] === '--reviewers' && command === 'prepare') options.reviewers = Number(rest[++index]);
     else if(rest[index] === '--only' && command === 'submit') options.only = String(rest[++index] ?? '').split(',').map(ArgKey => ArgKey.trim()).filter(Boolean);
     else if(rest[index] === '--apply' && command === 'submit') options.apply = true;
-    else fail(`unknown argument: ${rest[index]}\n${USAGE}`);
+    else fail(`unknown argument: ${rest[index]}\n${usage}`);
   }
-  if(!target) fail(USAGE);
+  if(!target) fail(usage);
   if(command === 'prepare') return PrepareAsync(path.resolve(target), options.reviewers, flags);
   if(command === 'plan') return plan(path.resolve(target));
   if(command === 'submit') return submit(path.resolve(target), options.only, options.apply, flags);
-  fail(`unknown command: ${command}\n${USAGE}`);
+  fail(`unknown command: ${command}\n${usage}`);
 }
 
 MainAsync(process.argv.slice(2)).catch(error => {

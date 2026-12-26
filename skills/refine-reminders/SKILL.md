@@ -86,8 +86,9 @@ Show the operator the rows: old title, new title or the closing evidence, and th
 after they approve specific rows**, repeat the command with just those keys and `--apply` (before `--`).
 Approval covers those rows in that workspace only.
 
-The submit takes a fresh backup first and stops, sending nothing, if any chosen reminder was edited
-since the review. It sends one batch, up to 100 reminders. `complete` keeps a completion record;
+The submit takes a fresh backup first and stops, sending nothing, if the wording or owners of a chosen
+reminder, or of the one kept in place of a duplicate, changed since the review. Only `--env`,
+`--env-file`, `--backup-dir` and `--tunnel` may follow `--`. It sends one batch, up to 100 reminders. `complete` keeps a completion record;
 `cancel` leaves none.
 
 ## 6. Verify
