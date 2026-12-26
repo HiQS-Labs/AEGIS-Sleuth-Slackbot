@@ -69,7 +69,8 @@ if [ -n "$SSH_ENV_FILE" ]; then
 fi
 [ -n "$SSH_HOST" ] || { echo "ERROR: no host. Pass --env-file <path> or --host <host> (see temp/SOP.md)." >&2; exit 1; }
 
-REMOTE_SCRIPT_FILE="$(mktemp "${TMPDIR:-/tmp}/sleuth-read-slack.XXXXXX.js")"
+# the Xs must come last: macOS mktemp takes a name with a suffix literally, so two runs would collide.
+REMOTE_SCRIPT_FILE="$(mktemp "${TMPDIR:-/tmp}/sleuth-read-slack.XXXXXX")"
 trap 'rm -f "$REMOTE_SCRIPT_FILE"' EXIT
 cat > "$REMOTE_SCRIPT_FILE" <<'REMOTE_SCRIPT'
 // Runs on the Sleuth host under its own Node. Read-only: two Slack methods, nothing written.
