@@ -367,3 +367,26 @@ test('bounded JSON calls forward deadline options through every provider', async
     expect(OpenCall.mock.calls.at(-1)[1]).toBe(Options);
   } finally { global.fetch = OriginalFetch; }
 });
+
+test('JSON calls use the requested reply limit, and the provider default without one', async () => {
+  const OpenCall = jest.fn().mockResolvedValue({ choices: [{ message: { content: '{}' }, finish_reason: 'stop' }] });
+  const AnthropicCall = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: '{}' }], stop_reason: 'end_turn' });
+  require('openai').OpenAI.mockImplementation(() => ({ chat: { completions: { create: OpenCall } } }));
+  require('@anthropic-ai/sdk').Anthropic.mockImplementation(() => ({ messages: { create: AnthropicCall } }));
+  const Ai = new WorkspaceAI(BaseWorkspaceInfo, { ...EmptyStats });
+  for(const Options of [undefined, { maxOutputTokens: 16000 }]) {
+    await Ai.ProcessMessageWithJsonResponseAsync('input', 'instructions', {}, 'gpt-5', Options);
+    await Ai.ProcessMessageWithJsonResponseAsync('input', 'instructions', {}, 'claude-haiku-5-5', Options);
+  }
+  expect(OpenCall.mock.calls.map(ArgCall => ArgCall[0].max_completion_tokens)).toEqual([2048, 16000]);
+  expect(AnthropicCall.mock.calls.map(ArgCall => ArgCall[0].max_tokens)).toEqual([4096, 16000]);
+});
+
+test('no AI schema asks the model to write out its reasoning, which Claude Haiku 5.5 refuses', () => {
+  const Fs = require('fs');
+  const Path = require('path');
+  const Dir = Path.join(__dirname, '..', 'data', 'static', 'ai');
+  const Offenders = Fs.readdirSync(Dir)
+    .filter(ArgFile => ArgFile.endsWith('-schema.json') && /step[- ]by[- ]step/i.test(Fs.readFileSync(Path.join(Dir, ArgFile), 'utf8')));
+  expect(Offenders).toEqual([]);
+});

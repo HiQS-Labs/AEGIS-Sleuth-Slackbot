@@ -33,6 +33,11 @@
   **Technical:** <the detailed engineering notes, as before>
 -->
 
+## 1.4.356 - 2026-12-26
+I can now read a long thread through to the end instead of giving up partway, and I can work out due dates when your workspace runs me on Claude Haiku 5.5. Until now that model turned down every due-date request, so a message with a date got no reminder.
+
+**Technical:** `date-extraction-schema.json` described `rationale` as "step-by-step details of how you produced your output", which Claude Haiku 5.5 refuses (`stop_reason: refusal`, category `reasoning_extraction`); it now asks for one short sentence naming the date rule. `ExtractMultiTaskCandidatesAsync` passes a new `maxOutputTokens` request option (16,000) that the Anthropic and OpenAI providers use in place of their 4,096 and 2,048 defaults; every other call keeps those defaults, and the Gemini provider still sets no limit. New tests cover the limit reaching each provider, the defaults staying put, and no AI schema asking for step-by-step reasoning.
+
 ## 1.4.355 - 2026-12-26
 Your team can now have my open reminders checked against the Slack messages they came from. The review suggests clearer wording and points out reminders that look finished, and nothing changes until someone approves it.
 
