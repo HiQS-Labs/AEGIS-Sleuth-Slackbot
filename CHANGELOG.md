@@ -36,7 +36,7 @@
 ## 1.4.358 - 2026-12-26
 I now understand "asap" and "end of day" as due dates. "Asap" gets a reminder about three hours later, and "end of day Tuesday" means Tuesday at 5 PM, not Tuesday morning. If it's already past 5 PM when you say "end of day", I'll remind you about three hours later.
 
-**Technical:** GH-340: `date-extraction-instructions.md` had no rule for `asap`, so some models returned no date, and `end of day` fell through to the `8 AM` default. `asap` and `as soon as possible` now follow the `today` rule (3 hours after the base date). `end of day`, `EOD`, `close of business` and `COB` resolve to `5 PM` on the named day, or on the base date when no day is named, with the 3-hour rule once `5 PM` has passed. `end of week` and `EOW` are unchanged. A test pins the new wording.
+**Technical:** GH-340: `date-extraction-instructions.md` had no rule for `asap`, so some models returned no date, and `end of day` fell through to the `8 AM` default. `asap` and `as soon as possible` now follow the `today` rule (3 hours after the base date). `end of day`, `EOD`, `close of business` and `COB` resolve to `5 PM` on the named day, or on the base date when no day is named, with the 3-hour rule once `5 PM` has passed. `end of week` and `EOW` are unchanged. The check that decides whether a message is worth reading now treats `as soon as possible` as `asap`, with the same guard against wishes and hypotheticals. Tests cover the new wording and both sides of that check.
 
 ## 1.4.357 - 2026-12-26
 When you ask me to pull the tasks out of a thread, I now give each one to the person who was asked to do it. Before, I could hand a request back to whoever made it. If a thread doesn't say who should do something, I'll show it as unassigned instead of guessing.

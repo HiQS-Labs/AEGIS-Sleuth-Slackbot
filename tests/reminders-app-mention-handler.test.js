@@ -1811,6 +1811,8 @@ describe('RemindersAppMentionHandler', () => {
       'please send the contract asap',                             // contextual 'asap'
       'review this asap',
       "<@UTARGET> fix this asap",
+      "I'll send the report as soon as possible.",
+      'please review this as soon as possible',
       'should have been done yesterday',                           // 'yesterday'
     ];
 
@@ -1826,6 +1828,7 @@ describe('RemindersAppMentionHandler', () => {
       "Here's the plugin zip. Please note I'm not done testing and polishing it.",
       'the goal is to be able to reactivate that plugin asap',
       'asap please',
+      'the goal is to be able to reactivate that plugin as soon as possible',
       'thanks for the help',
       'looks good to me',
       '',
