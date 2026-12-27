@@ -1,6 +1,6 @@
 # GH-345 reminder batch qualification, 2026-12-27
 
-**Hold.** The latest candidate fails deadline attribution and an ordinary notification replay. The earlier candidate lost open tasks on unseen threads. No release or workspace model change is qualified.
+**See the [independent model assessment](#independent-model-assessment) for the latest candidate.** Earlier failures and the original joint gate are preserved below. No workspace changes or release.
 
 ## What was tested
 
@@ -57,3 +57,43 @@ A reviewer without model labels, timing fields or scores selected one candidate 
 - Build passed. The full local suite passed 3,145 Jest tests and 116 Node tests, with 4 Jest skips. The seven validators listed above and 23 deterministic scenarios passed. The focused suites passed 359 tests. Standalone Jest stayed open after reporting results and was stopped. The repository's standard test command with forced exit completed. The local sanitization hook passed its 32 shape rules on 900 tracked files. It has no private name rules. PDDA still reported 53 findings in observe mode.
 - The new live-only fallback and withdrawn-date tests both failed against the previous runtime files from `5bc5e70` in an isolated copy and passed on this candidate. Separate integration tests verified that a rescan after a partial failure retained the first ID and produced no duplicate feedback, with different dates and owners preserved through disk and display.
 - The approved plan predates the latest changes. Final code approval and a fresh blind comparison are outstanding. No PR, merge, deployment, Slack write or workspace change. To return to the previous local implementation, use revision `5bc5e70` as the reference. The integration base remains `fdad643`. Both #344 patches are already represented here.
+
+
+## Independent model assessment
+
+Operator amendment on Dec 27. Sonnet 5.5 and Haiku 5.5 qualify separately. The implementation at `0731615` uses thread prompt v5. SHA-256 of the thread instructions before and after the model tests was `bdd667539f9d35ac8b2f34f1a307b7e1f1a3a06f1a23607b8dabca551afbf795`. The control was #344 at `872d025`. Raw messages and model outputs remain private.
+
+### What changed and what was verified
+
+- The original notification replay counted visible task bullets as reminders. Replaying the captured analysis through the scheduler established one stored record with two redundant bullets. The harness now checks both counts independently. Offline controls with two records, two bullets, both or missing record evidence failed. The effective period and the notification time remain separate requirements.
+- Before the deterministic title change, both `one notification per topic` cases failed. Run `node_modules/.bin/jest --runInBand --forceExit --runTestsByPath tests/reminders-integration.test.js -t 'one notification per topic|recipient commitment|a repaired pointer'`. Six passed. The same topic produced one bullet in one stored record. A different topic survived as a second bullet without the month. Neither case invoked another model. This repair covers direct replies to a matching proposal with a named month. It is deliberately narrow.
+- The local real-model replay `node utils/reminder-replay.js utils/replay-scenarios.json` passed 12/12, including GH-55, GH-143 A and F. Real provider calls used isolated data with mocked Slack. No live messages were sent.
+- Thread extraction smoke using the existing private runner with two repetitions on each model. One person asked for a region filter on a sales dashboard. The other replied “Working on that today”, explained the dropdown implementation and separately committed to drafting an onboarding checklist. All four outputs named the filter once, assigned it to the second person, quoted “today” from message 2 and left the checklist undated. The original progress example T03 also kept the named action and date together in both runs on each model.
+- Build passed. The local suite passed 3,147 Jest tests with 4 skipped, plus 116 Node tests. The seven validators and 23/23 deterministic replays passed. The local sanitization hook passed 32 shape rules across 900 tracked files. The private name rules were unavailable. PDDA reported 53 observe-mode findings including the legacy roadmap check.
+
+### Fixed comparison
+
+Each model ran 13 real threads twice and 22 synthetic cases twice. Both passed 44/44 synthetic cases and 14/14 stated dates on matched tasks. Zero invented dates or failed quote checks. Independent title matching used a blinded packet with candidate indices and eligible source numbers. One candidate could count once only.
+
+| Metric | Sonnet 5.5 default | Haiku 5.5 medium |
+|---|---:|---:|
+| Finished items listed | 4 | 18 |
+| Open tasks by source | 30/30 | 29/30 |
+| Open tasks by latest blind match | 28/30 | 28/30 |
+| Correctly undated | 12/12 | 11/12 |
+| Lost owners on matched tasks | 0 | 1 |
+| Unassigned share | 9/67 | 15/97 |
+| Estimated cost for 26 extractions | $0.697 | $0.054 |
+
+Haiku remains on hold. An undated action was missing in T02 and a previously present owner was lost in T12. T08 also had one vague title. On Sonnet both disputed matches were T08. The entire candidate arrays, including owner and source references, were byte-identical to the previous two accepted Sonnet results. Both refer to a specific target and cite the request and reply, but the visible title omits the action. The prior context-aware reviewer counted them, the new reviewer did not. That yields 30/30 with the prior interpretation and 28/30 under the stricter reading. Do not hide this disagreement or treat the stricter gate as passed. Several compound tasks were also represented by partial titles. The approval to separate models did not lower the 29/30 threshold.
+
+### New blind comparison
+
+With the previously accepted source interpretation unchanged, Sonnet was compared on 12 unused threads against #344. The first ten had at least six human messages and two had five, selected by the recorded hash rule. Each side ran once on Sonnet 5.5. The two independent reviewers saw anonymized transcripts with randomized A/B order. All cases are now spent. The comparison informs the decision but cannot settle the fixed title dispute.
+
+| Reviewer | Finished listed, control → candidate | Open missed | Date errors | Owner errors |
+|---|---:|---:|---:|---:|
+| Codex | 16 → 3 | 9 → 7 | 8 → 1 | 27 → 24 |
+| Gemini | 19 → 2 | 8 → 4 | 6 → 0 | 18 → 19 |
+
+Eight unanimous wins, one unanimous loss and three neutral decisions. The fresh comparison passed the stated win, finished-work and missed-work rules. Owner errors were mixed. The counts describe this sample only. The prior 16 cases remain excluded. No threshold change, promotion or production model change.

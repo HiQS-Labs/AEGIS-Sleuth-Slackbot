@@ -21,7 +21,7 @@ related: [340, 342, 344]
 
 | What was just completed | What's next |
 |---|---|
-| Rechecked deadlines by action and verified recovery from partial failures | **Hold**. [Qualification results](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md) show two lost task deadlines and a failed notification replay. The new holdout remains unused. |
+| Both targeted cases passed. Sonnet passed the new blind comparison. | [Current evidence](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#independent-model-assessment) records an unresolved fixed title score. Hold Haiku separately. |
 
 ## Issue
 
@@ -238,3 +238,21 @@ The operator's Dec 27 request for Astra low and Advance until completion resumes
 - [ ] Only after the fixed gates pass, run the fresh blind comparison, final QA and batch release review. No model selection or release authorization is implied.
 
 Retain the task clone with local-only work at implementation commit `4bf87c6`. The next design decision is how to preserve the relationship between a named task and a separate status or timing clause, and how to represent one notification about a dated change without duplication. Keep the existing gates. No additional wording attempts are authorized under this run.
+
+## Operator amendment after the Dec 27 sanity check
+
+The operator accepted independent qualification and requested the two scoped Ponytail changes with Advance in both sessions. Continue in completion mode for this approved change. No new budget for the previous three repair rounds or broad prompt experiments. One targeted implementation and verification pass. No timers, release, deployment or workspace changes.
+
+Sonnet 5.5 can qualify independently for thread extraction. Keep its existing fixed thresholds, the fresh two-reviewer comparison and all shared checks. Apply the same original Haiku thresholds separately before considering Haiku adoption. The earlier Haiku miss cannot veto Sonnet. Neither a test run nor qualification changes a workspace's configured model.
+
+1. Treat a progress statement plus its implementation method as one named deliverable with its own timing evidence. A separate action keeps its own date or lack of one. Use the existing schema and one model call.
+2. A captured notification replay had one stored reminder with two redundant bullets. Preserve the effective period in a grounded title and leave the notification trigger intact. Check both the number of stored records and the visible task count. Preserve distinct actions and avoid broad semantic deduplication.
+
+
+### Results under the amended criteria
+
+- [x] Verify the two targeted examples and independent bullet and record counts. The ordinary replay passed 12/12.
+- [x] Assess each test model independently. The earlier Haiku deadline defect did not recur. Haiku still missed undated work and an owner.
+- [x] Complete the frozen Sonnet comparison on 12 previously unused threads with two blinded reviewers. Both found fewer missed open tasks and fewer finished tasks. Do not reuse these cases as unseen.
+- [ ] Resolve the repeated T08 title discrepancy before claiming unqualified acceptance. The same output received different judgments. Keep the existing 29/30 criterion. See the [record](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#independent-model-assessment).
+- [ ] Final batch approval, integration and release stay separate. The operator has not authorized a merge, deployment or switch of workspace model.
