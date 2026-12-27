@@ -21,7 +21,7 @@ related: [340, 342, 344]
 
 | What was just completed | What's next |
 |---|---|
-| Plan revised after Codex round 1; baseline and failing control measured | Codex plan QA round 2, then the prompt change |
+| Two wording attempts measured; Codex escalated the scoring rule in round 3 | Stopped. Operator decides how old relative dates should be handled |
 
 ## Issue
 
@@ -126,6 +126,27 @@ Rule, committed before any new label exists:
 4. Attempt 2 passes if, for each model, at most 1 open chance is missed and none twice, at most 1 stated-deadline chance is lost, at most 1 undated chance gains a deadline, and nothing is invented.
 5. The no-owner share is reported but no longer decides. Removing finished items removes mostly owned items, so the share rises while the count falls (44 to 19, and 27 to 18). The count must not rise.
 6. If attempt 2 still fails, stop and report. The fresh-thread check is unchanged and still has to pass on its own.
+
+### Outcome, 2026-12-26: stopped before a PR
+
+Codex failed the amendment (round 3, escalated): relabelling is fair, but rule 4 relaxed the limits after the results were known. It asked for the original strictness (at most one open miss, at most one lost deadline, no added date on undated work), at least 12 open, 7 dated and 5 undated agreed tasks, and an owner check on the same tasks. The annotators' labels meet that coverage: 15 open, 7 dated, 6 undated. Stored results on those labels, 2 runs each:
+
+| | Haiku before | Haiku, attempt 2 | Sonnet 5 before | Sonnet 5, attempt 2 | Limit |
+|---|---|---|---|---|---|
+| Finished items listed | 74 | 14 | 80 | 8 | 37 / 40 |
+| Open tasks found | 30 of 30 | 30 of 30 | 30 of 30 | 29 of 30 | 29 |
+| Stated deadline kept | 8 of 14 | 13 of 14 | 12 of 14 | **11 of 14** | 13 |
+| Undated left undated | 10 of 12 | **10 of 12** | 10 of 12 | **11 of 12** | 12 |
+| Invented deadlines | 0 | 0 | 0 | 0 | 0 |
+| Invented threads right | 19 of 44 | 44 of 44 | 31 of 44 | 43 of 44 | 42 |
+
+No owner was lost on any task that both versions list.
+
+- The finished-task rule works on both models.
+- The deadline rule works on short threads. On long real threads it does not improve Sonnet 5, production's model. Most remaining misses involve relative dates in older messages: "today" or "next week" said well before the thread ended, or a date that a later "we will later" may have withdrawn.
+- For those, copying the words is not clearly right either, because the date step counts from the moment of confirming. An old "today" becomes the day someone confirms.
+
+The prompt text of attempt 2 is saved on this branch as unqualified work in progress. The version, test and changelog are unchanged. The fresh threads are still unread. To resume: decide the rule for old relative dates, revise this plan, and run a new plan review.
 
 ## Non-goals
 
