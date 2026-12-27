@@ -200,7 +200,7 @@ class GeminiProvider {
    * @param {string} ArgSystemInstructions
    * @param {object} ArgJsonSchemaObject Either the OpenAI `{name, strict, schema}` envelope or a bare JSON Schema.
    * @param {string} ArgModelName
-   * @param {{ signal?: AbortSignal, timeout?: number, maxRetries?: number }} [ArgRequestOptions] Optional request deadline.
+   * @param {{ signal?: AbortSignal, timeout?: number, maxRetries?: number, maxOutputTokens?: number }} [ArgRequestOptions] Optional request deadline and reply limit.
    * @returns {Promise<object>}
    */
   async ProcessMessageWithJsonResponseAsync(ArgMessageText, ArgSystemInstructions, ArgJsonSchemaObject, ArgModelName, ArgRequestOptions = undefined) {

@@ -182,6 +182,14 @@ describe('GH-44 Phase 4 — thread multi-task extraction through the chokepoint'
     expect(WorkspaceAI.ProcessMessageWithJsonResponseAsync.mock.calls[0][3]).toBe('complex-model-x');
   });
 
+  test('asks for a reply limit long enough for a whole thread of tasks', async () => {
+    const WorkspaceAI = MakeWorkspaceAI(ThreadResponse);
+    WorkspaceAI.ComplexModelName = 'complex-model-x';
+    await MakePipeline(WorkspaceAI).ExtractMultiTaskCandidatesAsync(Thread, null, [], []);
+
+    expect(WorkspaceAI.ProcessMessageWithJsonResponseAsync.mock.calls[0][4]).toEqual({ maxOutputTokens: 16000 });
+  });
+
   test('every thread turn reaches the model, in order — a harness that truncated would look green', async () => {
     const WorkspaceAI = MakeWorkspaceAI(ThreadResponse);
     WorkspaceAI.ComplexModelName = 'complex-model-x';

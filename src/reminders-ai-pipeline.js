@@ -82,6 +82,10 @@ const MultiTaskExtractionDecisionSpec = Object.freeze({
   },
 });
 
+// reply limit for whole-thread extraction. A long thread lists many tasks, and models that think
+// first spend the same allowance, so the providers' usual 2K-4K limit cut these replies off.
+const MultiTaskMaxOutputTokens = 16000;
+
 /**
  * The multi-task spec bound to a concrete model name. The model is a per-workspace runtime value, so
  * it cannot be frozen into the module-level spec; this returns a shallow clone carrying it.
@@ -1165,7 +1169,11 @@ class RemindersAIPipeline {
         this.#WorkspaceAI,
         WithComplexModel(this.#WorkspaceAI.ComplexModelName),
         InputText,
-        { Capture: this.#DecisionCapture, Logger: this.#SlackApp && this.#SlackApp.Logger },
+        {
+          Capture: this.#DecisionCapture,
+          Logger: this.#SlackApp && this.#SlackApp.Logger,
+          RequestOptions: { maxOutputTokens: MultiTaskMaxOutputTokens },
+        },
       )
     );
 
