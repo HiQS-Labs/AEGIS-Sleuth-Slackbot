@@ -1176,7 +1176,21 @@ class WebAPI {
     }
     let Prepared;
     try {
-      Prepared = WebAPI.#PrepareBulkRequest(ArgReq.body);
+      // use a distinct envelope so an older API refuses the request instead of ignoring the guard.
+      if(ArgReq.body?.reviewedActions !== undefined || ArgReq.body?.expected !== undefined) {
+        const { reviewedActions: Actions, expected: Expected } = ArgReq.body;
+        if(ArgReq.body.actions !== undefined || !Array.isArray(Expected) || !Expected.length)
+          throw new Error('reviewed edits require a snapshot and reviewedActions only.');
+        Prepared = WebAPI.#PrepareBulkRequest({ actions: Actions });
+        const Ids = new Set(Expected.map(ArgRow => ArgRow.ReminderID));
+        if(Ids.size !== Expected.length || Expected.some(ArgRow => !ArgRow.ReminderID || typeof ArgRow.ReminderMessageText !== 'string'))
+          throw new Error('invalid reminder review snapshot.');
+        for(const Item of Prepared) {
+          if(!['retitle', 'complete', 'cancel'].includes(Item.action) || !Ids.delete(Item.reminderId))
+            throw new Error('each reviewed target must appear once and match the snapshot.');
+          Item.Review = Expected;
+        }
+      } else Prepared = WebAPI.#PrepareBulkRequest(ArgReq.body);
     } catch(error) {
       ArgRes.status(200).json({ success: false, data: `Error: ${error.message}` });
       return;
@@ -1399,7 +1413,19 @@ class WebAPI {
         // reminderId first keeps GH-279 complete/cancel responses byte-identical.
         const Result = { ...(Item.reminderId ? { reminderId: Item.reminderId } : {}), action: Item.action };
         try {
+          if(Item.Review) {
+            const Pending = RemindersModule.GetAllReminders();
+            for(const Expected of Item.Review) {
+              const Current = Pending.find((/** @type {any} */ ArgRow) => ArgRow.ReminderID === Expected.ReminderID);
+              if(!Current || ['completed', 'canceled', 'dead-letter'].includes(Current.State)
+                || Object.keys(Expected).some(ArgField => JSON.stringify(Reflect.get(Current, ArgField) ?? null) !== JSON.stringify(Expected[ArgField] ?? null)))
+                throw new Error('Review is stale. Check the remaining reminders again.');
+              if(Expected.ReminderID === Item.reminderId) Item.ExpectedVersion = GetReminderVersion(Current);
+            }
+          }
           Object.assign(Result, await WebAPI.#ApplyBulkReminderActionAsync(RemindersModule, Item, Reason));
+          // already applied targets are no longer prerequisites. Retained copies remain guarded on every cancel.
+          if(Item.Review) Item.Review.splice(Item.Review.findIndex((/** @type {any} */ ArgRow) => ArgRow.ReminderID === Item.reminderId), 1);
         } catch(error) {
           Result.status = 'error';
           Result.error = error.message;

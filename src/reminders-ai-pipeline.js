@@ -3,6 +3,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 const DateUtils = require('./date-utils');
+const SlackFormatUtils = require('./slack-format-utils');
 const { DecideAsync } = require('./ai-decision');
 const DecisionExplain = require('./decision-explain');
 const ReminderOwnership = require('./reminder-ownership');
@@ -55,8 +56,8 @@ const MultiTaskExtractionDecisionSpec = Object.freeze({
   RequiredFields: [],
   // this path has always used the complex model — the reason AiDecisionSpec grew ModelName.
   ModelName: null, // set per-call in ExtractMultiTaskCandidatesAsync (see WithComplexModel below)
-  PromptVersion: 'multi-task-v2',
-  SchemaVersion: 'multi-task-schema-v1',
+  PromptVersion: 'multi-task-v3',
+  SchemaVersion: 'multi-task-schema-v2',
   /**
    * @param {any} ArgResponse
    * @returns {void}
@@ -222,6 +223,8 @@ function GetReminderThreadIdentity(ArgReminderInfo) {
  * @property {string[]} sourceTs
  * @property {string|null} assigneeID
  * @property {string|null} deadline
+ * @property {number|null} deadlineMessageNumber
+ * @property {string|null} [deadlineTs]
  * @property {'explicit'|'convention'|'blank'} deadlineResolution
  * @property {'high'|'low'} confidence
  * @property {string|null} flag
@@ -941,16 +944,27 @@ class RemindersAIPipeline {
   /**
    * Extract a date using the OpenAI API from the given scheduling trigger.
    * @param {string} ArgSchedulingTrigger Scheduling trigger extracted by the AnalyzeMessageForRemindersAsync method.
+   * @param {Date} [ArgSourceDate] Resolve a proposal at the time of its evidence, without rescheduling it.
    * @returns {Promise<DateExtractionResult>}
    */
-  async ExtractDateWithGptAsync(ArgSchedulingTrigger) {
+  async ExtractDateWithGptAsync(ArgSchedulingTrigger, ArgSourceDate = undefined) {
     // ensure AI system instructions and schema are loaded.
     await this.LoadInstructionsAndSchemaAsync();
 
     // get and save the current time in UTC to compare against the extracted date later. NOTE: we do this early and save
     // the value so that if we are debugging and stepping through the code, time is essentially frozen at this point and
     // extraction won't fail due to the extracted date being in the past by the time we reach the end of this function.
-    const CurrentUtcDate = new Date();
+    const CurrentUtcDate = ArgSourceDate ?? new Date();
+    if(ArgSourceDate) {
+      // elapsed hours are independent of changes in the calendar clock.
+      const Relative = ArgSchedulingTrigger.trim().match(/^in\s+(\d+)\s+(minutes?|hours?)$/i);
+      const Urgent = /^(?:asap|as soon as possible|today|later today)$/i.test(ArgSchedulingTrigger.trim());
+      if(Urgent || Relative) {
+        const Minutes = Relative ? Number(Relative[1]) * (/^h/i.test(Relative[2]) ? 60 : 1) : 180;
+        const Instant = new Date(ArgSourceDate.getTime() + Minutes * 60000);
+        return { success: Number.isFinite(Instant.getTime()), date: Instant, phrase: ArgSchedulingTrigger };
+      }
+    }
 
     // get the current date in the main time zone to use as the BASE DATE for extraction.
     const LocalizedBaseDate = DateUtils.GetLocalizedUtcDate(this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE, CurrentUtcDate);
@@ -958,7 +972,7 @@ class RemindersAIPipeline {
     // get the time zone offset in minutes for the main time zone. This is used to adjust the extracted date to UTC and
     // is passed to the GPT model as part of the input text to ensure the model can also perform adjustments when dealing
     // with explicit time zones in the scheduling trigger (e.g. "tomorrow at 8:00 AM EST").
-    const MainTimeZoneOffsetInMinutes = DateUtils.GetTimeZoneOffsetInMinutes(this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE);
+    const MainTimeZoneOffsetInMinutes = DateUtils.GetTimeZoneOffsetInMinutes(this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE, CurrentUtcDate);
 
     // compose the input text to be processed by the GPT model. NOTE: we remove the "GMT" suffix from the base date
     // since it has been localized to the main time zone and we don't want to confuse the GPT model with the time zone
@@ -995,6 +1009,18 @@ class RemindersAIPipeline {
 
     // convert the extracted anchor date back to UTC to ensure consistency with the rest of the app.
     AnchorDate.setUTCMinutes(AnchorDate.getUTCMinutes() - MainTimeZoneOffsetInMinutes);
+
+    if(ArgSourceDate) {
+      // wall-clock deadlines use the target day's offset. Explicit zones were already converted by the extractor.
+      const Zone = this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE;
+      if(!/\b(?:[ECMP][DS]?T|UTC|GMT|[A-Z]+\/[A-Z_]+)\b/i.test(ArgSchedulingTrigger)) {
+        const Offset = DateUtils.GetTimeZoneOffsetInMinutes(Zone, AnchorDate);
+        AnchorDate.setUTCMinutes(AnchorDate.getUTCMinutes() + MainTimeZoneOffsetInMinutes - Offset);
+        if(DateUtils.GetTimeZoneOffsetInMinutes(Zone, AnchorDate) !== Offset)
+          return { success: false, date: null, phrase: "" };
+      }
+      return { success: true, date: AnchorDate, phrase: ArgSchedulingTrigger };
+    }
 
     let ExtractedDate = new Date(AnchorDate.getTime());
 
@@ -1048,6 +1074,19 @@ class RemindersAIPipeline {
   }
 
   /**
+   * Compare the reviewed task to a single pending record before and after async dedup.
+   * @param {import('./reminders-module').ReminderInfo} ArgExisting
+   * @param {import('./reminders-module').ReminderInfo} ArgCandidate
+   */
+  static MatchesSourceTask(ArgExisting, ArgCandidate) {
+    if(ArgExisting.OriginalMessageID !== ArgCandidate.OriginalMessageID) return false;
+    if(!ArgCandidate.ConfirmedTask) return true;
+    if(ArgExisting.OriginalChannelID !== ArgCandidate.OriginalChannelID) return false;
+    const Key = ArgExisting.ConfirmedTask || SlackFormatUtils.ExtractKeyTasks(ArgExisting.ReminderMessageText).toLowerCase().trim().replace(/\s+/g, ' ');
+    return Key === ArgCandidate.ConfirmedTask;
+  }
+
+  /**
    * Check if a reminder is a duplicate of any existing reminders.
    * @param {import('./reminders-module').ReminderInfo} ArgReminderInfo Reminder to check.
    * @returns {Promise<{recommendation: 'schedule'|'ignore', rationale: string, matched_by: 'message_id'|'semantic'|null}>}
@@ -1075,7 +1114,7 @@ class RemindersAIPipeline {
     // Fast check: is there already a reminder for this exact Slack message?
     const FoundDuplicateByMessageID = ExistingReminders.find(
       /** @param {import('./reminders-module').ReminderInfo} reminder */
-      (reminder) => reminder.OriginalMessageID === ArgReminderInfo.OriginalMessageID
+      (reminder) => RemindersAIPipeline.MatchesSourceTask(reminder, ArgReminderInfo)
     );
     if (FoundDuplicateByMessageID) {
       return {
@@ -1208,6 +1247,17 @@ class RemindersAIPipeline {
         );
       }
       Candidate.assigneeID = Constrained.assigneeID;
+      // trust Slack timestamps from the numbered transcript, never a model-generated timestamp.
+      const Sources = Candidate.sourceMessageNumbers || [];
+      Candidate.sourceTs = Sources.every(ArgN => Number.isInteger(ArgN) && ArgThreadMessages[ArgN - 1])
+        ? Sources.map(ArgN => ArgThreadMessages[ArgN - 1].ts) : [];
+      const Evidence = ArgThreadMessages[(Candidate.deadlineMessageNumber ?? 0) - 1];
+      const Quoted = Candidate.deadlineResolution === 'explicit' && Candidate.deadline?.trim()
+        && Evidence && new RegExp('(?<![\\p{L}\\p{N}])' + Candidate.deadline.trim().replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+          + '(?![\\p{L}\\p{N}])', 'iu').test(Evidence.text);
+      const Convention = Candidate.deadlineResolution === 'convention' && DeadlineConvention
+        && Candidate.deadline === DeadlineConvention && /\b(soon|later)\b/i.test(Evidence?.text || '');
+      Candidate.deadlineTs = Evidence && (Quoted || Convention) ? Evidence.ts : null;
     }
 
     return Result;

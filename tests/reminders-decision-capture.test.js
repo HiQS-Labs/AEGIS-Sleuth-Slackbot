@@ -165,13 +165,31 @@ describe('GH-44 Phase 4 — thread multi-task extraction through the chokepoint'
     expect(Rows[0]).toMatchObject({
       decision: 'multi-task-extraction',
       outcome: DecisionOutcome.Ok,
-      promptVersion: 'multi-task-v2',
-      schemaVersion: 'multi-task-schema-v1',
+      promptVersion: 'multi-task-v3',
+      schemaVersion: 'multi-task-schema-v2',
       modelName: 'complex-model-x',
     });
     expect(Rows[0].debugFacts).toEqual({
       candidateCount: 2, highConfidence: 1, lowConfidence: 1, flagged: 1, duplicatesOfOpenReminders: 1,
     });
+  });
+
+  test('a partial day cannot supply the deadline of a proposed task', async () => {
+    const Task = { ...ThreadResponse.candidates[0], deadline: 'Dec 3', deadlineMessageNumber: 1 };
+    const Pipeline = MakePipeline(MakeWorkspaceAI({ candidates: [Task], rationale: 'deadline' }));
+    const { candidates } = await Pipeline.ExtractMultiTaskCandidatesAsync([{ ...Thread[0], text: 'due Dec 31' }], null, [], []);
+    expect(candidates[0].deadlineTs).toBeNull();
+  });
+
+  test('source numbers bind the action and the exact deadline quote to independent Slack timestamps', async () => {
+    const Task = { ...ThreadResponse.candidates[0], sourceMessageNumbers: [1], sourceTs: ['fake'], deadlineMessageNumber: 2 };
+    const Pipeline = MakePipeline(MakeWorkspaceAI({ candidates: [Task, { ...Task, deadlineMessageNumber: 1 },
+      { ...Task, deadline: 'next year' }, { ...Task, sourceMessageNumbers: [99] }], rationale: 'requests' }));
+    const { candidates } = await Pipeline.ExtractMultiTaskCandidatesAsync(Thread, null, [], []);
+    expect(candidates[0]).toMatchObject({ sourceTs: ['1.0'], deadlineTs: '2.0' });
+    expect(candidates[1].deadlineTs).toBeNull();
+    expect(candidates[2].deadlineTs).toBeNull();
+    expect(candidates[3].sourceTs).toEqual([]);
   });
 
   test('the complex model is actually used — asserted on the call, not assumed', async () => {

@@ -612,6 +612,20 @@ describe('RemindersAIPipeline', () => {
   });
 
   describe('ExtractDateWithGptAsync', () => {
+    it('measures three elapsed hours across spring forward for an urgent proposal', async () => {
+      const Result = await Pipeline.ExtractDateWithGptAsync('asap', new Date('2026-03-08T08:30:00Z'));
+      expect(Result.date.toISOString()).toBe('2026-03-08T11:30:00.000Z');
+    });
+
+    it('keeps a historical proposal date through the spring DST transition without rolling forward', async () => {
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
+        year: 2025, month: 3, day: 10, hour: 8, minute: 0, second: 0, rationale: 'Monday'
+      });
+      const Result = await Pipeline.ExtractDateWithGptAsync('next week', new Date('2025-03-07T17:00:00Z'));
+      expect(MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mock.calls[0][0]).toContain('07 Mar 2025');
+      expect(Result.date.toISOString()).toBe('2025-03-10T15:00:00.000Z');
+    });
+
     it('should extract a date from a scheduling trigger', async () => {
       const MockResponse = {
         year: 2026,
@@ -985,6 +999,15 @@ describe('RemindersAIPipeline', () => {
   });
 
   describe('CheckForDuplicateReminderAsync', () => {
+    it('checks the task before rejecting a second proposal beside a legacy reminder', async () => {
+      const First = { ReminderID: 'old', OriginalChannelID: 'C1', OriginalMessageID: '10.1', ReminderMessageText: 'Send invoice' };
+      GetPendingRemindersMock.mockReturnValue([First]);
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({ recommendation: 'schedule', rationale: 'different tasks' });
+      const Check = ConfirmedTask => Pipeline.CheckForDuplicateReminderAsync({ ...First, ReminderID: 'new', ConfirmedTask });
+      expect(await Check('send invoice')).toMatchObject({ recommendation: 'ignore', matched_by: 'message_id' });
+      expect(await Check('check inventory')).toMatchObject({ recommendation: 'schedule', matched_by: 'semantic' });
+    });
+
     it('should return schedule when no existing reminders', async () => {
       GetPendingRemindersMock.mockReturnValue([]);
 

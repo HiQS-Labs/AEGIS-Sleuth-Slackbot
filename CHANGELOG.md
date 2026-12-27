@@ -33,6 +33,11 @@
   **Technical:** <the detailed engineering notes, as before>
 -->
 
+## 1.4.359 - 2026-12-27
+I show who owns each task and when it was due before you confirm a thread. I skip tasks that need an owner or a new date and ask you to rescan if the thread changes.
+
+**Technical:** GH-345 wires the workspace pipeline into thread mentions. The extraction schema identifies timing evidence separately from the request. Confirmation uses the reviewed title, owner and instant through the existing scheduling gateway. The optional ConfirmedTask identity distinguishes separate tasks on one source message. Reviewed operator cleanup checks the live snapshot at the bulk writer. Existing records and ordinary bulk requests retain their format.
+
 ## 1.4.358 - 2026-12-26
 I now understand "asap" and "end of day" as due dates. "Asap" gets a reminder about three hours later, and "end of day Tuesday" means Tuesday at 5 PM, not Tuesday morning. If it's already past 5 PM when you say "end of day", I'll remind you about three hours later.
 

@@ -1358,6 +1358,7 @@ describe('RemindersAppMentionHandler', () => {
 
     beforeEach(() => {
       AIPipeline = {
+        ExtractDateWithGptAsync: jest.fn().mockResolvedValue({ success: true, date: new Date('2099-05-15T12:00:00Z') }),
         ExtractMultiTaskCandidatesAsync: jest.fn().mockResolvedValue({
           candidates: [
             {
@@ -1416,6 +1417,69 @@ describe('RemindersAppMentionHandler', () => {
         GetClientMappings: () => ClientMappings,
         AIPipeline,
       });
+    });
+
+    const Scan = { channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '1700000001.000004', thread_ts: '1700000001.000001' };
+    const Extract = () => MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...Scan, text: `${SlackApp.AppMentionString} extract tasks` });
+    const Confirm = () => MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...Scan, ts: '4102444800.000001', text: `${SlackApp.AppMentionString} confirm` });
+    const Ready = { taskIndex: 1, title: 'Send invoice', assigneeID: 'U_A', deadline: 'tomorrow', sourceTs: [Scan.thread_ts],
+      deadlineTs: Scan.thread_ts, confidence: 'high' };
+
+    test('a delayed preview cannot supersede a later posted scan or accept an earlier confirm', async () => {
+      AIPipeline.ExtractMultiTaskCandidatesAsync.mockImplementation(async () =>
+        ({ candidates: [{ ...Ready }] }));
+      let Finish;
+      let Started;
+      const Posting = new Promise(ArgResolve => { Started = ArgResolve; });
+      jest.spyOn(SlackApp, 'PostMessageTextAsync').mockImplementationOnce(() =>
+        new Promise(ArgResolve => { Finish = ArgResolve; Started(); }));
+      const First = Extract();
+      await Posting;
+      await Extract();
+      await MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...Scan, ts: '1699999999.000100', text: SlackApp.AppMentionString + ' confirm' });
+      expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
+      Finish('1800000000.100020');
+      await First;
+      await Confirm();
+      expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
+    });
+
+    test('only ready work schedules once, with no implicit owner or rolled date', async () => {
+      const Due = new Date('2099-05-15T12:00:00Z');
+      AIPipeline.ExtractDateWithGptAsync = jest.fn().mockResolvedValueOnce({ success: true, date: Due })
+        .mockResolvedValueOnce({ success: true, date: new Date('2026-12-03T18:00:00Z') });
+      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [
+        Ready, { ...Ready, taskIndex: 2, assigneeID: null }, { ...Ready, taskIndex: 3, deadline: 'today' },
+        { ...Ready, taskIndex: 4, deadline: null }, { ...Ready, taskIndex: 5, duplicateOpenReminderID: 'secret-uuid' }
+      ] });
+      await Extract();
+      const Text = SlackApp.SentMessages.at(-1).text;
+      expect(Text).toContain('Needs owner');
+      expect(Text).toContain('Was due Dec 3');
+      expect(Text).not.toContain('secret-uuid');
+      expect(AIPipeline.ExtractDateWithGptAsync).toHaveBeenCalledWith('tomorrow', new Date(Number(Scan.thread_ts) * 1000));
+      await Promise.all([Confirm(), Confirm()]);
+      expect(TryScheduleRemindersAsync).toHaveBeenCalledTimes(1);
+      const Call = TryScheduleRemindersAsync.mock.calls[0];
+      expect(Call[4]).toBe('U_A');
+      expect(Call[11].Due).toEqual(Due);
+    });
+
+    test.each(['empty', 'failure', 'not posted', 'edited', 'expired'])('%s blocks stale confirmation', async ArgCase => {
+      const Due = new Date('2099-05-15T12:00:00Z');
+      AIPipeline.ExtractDateWithGptAsync.mockResolvedValue({ success: true, date: Due });
+      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...Ready }] });
+      await Extract();
+      if(ArgCase === 'edited') SlackApp.GetConversationMessagesAsync = async () => [{ user: 'U_A', text: 'cancel', ts: '1700000001.000007' }];
+      else if(ArgCase === 'expired') Due.setTime(1);
+      else {
+        if(ArgCase === 'empty') AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [] });
+        if(ArgCase === 'failure') AIPipeline.ExtractMultiTaskCandidatesAsync.mockRejectedValue(new Error('failed'));
+        if(ArgCase === 'not posted') jest.spyOn(SlackApp, 'PostMessageTextAsync').mockResolvedValueOnce(null);
+        await Extract();
+      }
+      await Confirm();
+      expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
     });
 
     test('whole-thread extraction trigger calls AIPipeline and posts proposal in-thread', async () => {
@@ -1554,8 +1618,8 @@ describe('RemindersAppMentionHandler', () => {
           sourceMessageNumbers: [1],
           sourceTs: ['1700000009.000001'],
           assigneeID: 'U_MIKE',
-          deadline: null,
-          deadlineResolution: 'blank',
+          deadline: 'tomorrow',
+          deadlineResolution: 'explicit', deadlineTs: '1700000009.000001',
           confidence: 'high',
           flag: null,
           duplicateOpenReminderID: null,
@@ -1588,7 +1652,7 @@ describe('RemindersAppMentionHandler', () => {
 
       // 2. Confirm.
       const WasHandled = await MultiTaskHandler.OnAppMentionAsync(SlackApp, {
-        channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '1700000009.000003', thread_ts: '1700000009.000001',
+        channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '4102444800.000003', thread_ts: '1700000009.000001',
         text: `${SlackApp.AppMentionString} confirm`,
       });
 
@@ -1609,8 +1673,8 @@ describe('RemindersAppMentionHandler', () => {
             sourceMessageNumbers: [1],
             sourceTs: ['1700000010.000001'],
             assigneeID: 'U_DEFAULT',
-            deadline: null,
-            deadlineResolution: 'blank',
+            deadline: 'tomorrow',
+            deadlineResolution: 'explicit', deadlineTs: '1700000009.000001',
             confidence: 'high',
             flag: null,
             duplicateOpenReminderID: null,
@@ -1621,8 +1685,8 @@ describe('RemindersAppMentionHandler', () => {
             sourceMessageNumbers: [2],
             sourceTs: ['1700000010.000002'],
             assigneeID: 'U_DEFAULT',
-            deadline: null,
-            deadlineResolution: 'blank',
+            deadline: 'tomorrow',
+            deadlineResolution: 'explicit', deadlineTs: '1700000009.000001',
             confidence: 'high',
             flag: null,
             duplicateOpenReminderID: null,
@@ -1633,8 +1697,8 @@ describe('RemindersAppMentionHandler', () => {
             sourceMessageNumbers: [3],
             sourceTs: ['1700000010.000003'],
             assigneeID: 'U_DEFAULT',
-            deadline: null,
-            deadlineResolution: 'blank',
+            deadline: 'tomorrow',
+            deadlineResolution: 'explicit', deadlineTs: '1700000009.000001',
             confidence: 'high',
             flag: null,
             duplicateOpenReminderID: null,
@@ -1645,8 +1709,8 @@ describe('RemindersAppMentionHandler', () => {
             sourceMessageNumbers: [4],
             sourceTs: ['1700000010.000004'],
             assigneeID: 'U_DEFAULT',
-            deadline: null,
-            deadlineResolution: 'blank',
+            deadline: 'tomorrow',
+            deadlineResolution: 'explicit', deadlineTs: '1700000009.000001',
             confidence: 'high',
             flag: null,
             duplicateOpenReminderID: null,
@@ -1680,7 +1744,7 @@ describe('RemindersAppMentionHandler', () => {
       // 2. Confirm — should not throw, must skip the two blank-title candidates, and must still
       // schedule the two valid ones.
       const WasHandled = await MultiTaskHandler.OnAppMentionAsync(SlackApp, {
-        channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '1700000010.000006', thread_ts: '1700000010.000001',
+        channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '4102444800.000006', thread_ts: '1700000010.000001',
         text: `${SlackApp.AppMentionString} confirm`,
       });
 

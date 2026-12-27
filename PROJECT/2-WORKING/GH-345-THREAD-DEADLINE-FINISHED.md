@@ -21,13 +21,13 @@ related: [340, 342, 344]
 
 | What was just completed | What's next |
 |---|---|
-| Rechecked the held PRs, saved scores and confirmation path on Dec 27 | [Batch checklist](#batch-checklist) drafted. Settle the two policies and review a revised plan before changing code. |
+| Implemented the local batch and ran the fixed cases, unseen threads, smoke and regression checks | **Hold**. [Qualification results](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md) show more missed open work on unseen threads. Preserve this candidate and use fresh cases for the next evaluation. |
 
 ## Issue
 
 | Issue | Scope | Acceptance check | Rating | State |
 |---|---|---|---|---|
-| [#345](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/345) | Two rules in the thread extraction prompt | Before/after measurement below, plus the existing suites | 55/45/50/85 | Plan QA |
+| [#345](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/345) | Two rules in the thread extraction prompt | Before/after measurement below, plus the existing suites | 55/45/50/85 | Qualification blocked |
 
 Operator constraint (2026-12-26): nothing merges or deploys until a tested batch is ready. This PR stays open and joins that batch.
 
@@ -212,3 +212,11 @@ The operator approved the sweep, including “Needs owner” and “Was due Dec 
 3. Pass reviewed fields as optional context through the existing injected TryScheduleRemindersAsync gateway. Keep the existing factory, duplicate check, queue, feedback and snooze contracts. Prevent another interpretation from changing the confirmed task, date or owner. Distinguish different reviewed tasks sharing a real source timestamp while retaining duplicate suppression on retry. Verify stored record, posted feedback and digest on local fixtures. No change to ordinary messages beyond #344.
 4. For operator refinement, pass a minimal expected snapshot to the existing bulk route, validate before edits including retained duplicates and reject stale values at the mutation boundary. Check races across awaits, stale dependent actions and existing principal version behavior. Avoid a new API or writer. Cover the operator client, server and stale fixtures.
 5. Apply the combined checks above, record any inconclusive result and retain the branch until verified. Revert the batch to undo it. No framework, new storage service, new model setting or automatic retry loop. The earlier prompt-only solution failed because neither the date origin nor the confirmation contract was preserved.
+
+## Batch checkpoint, 2026-12-27
+
+The later operator approval supersedes the planning-only checkpoint. The expanded plan received independent Codex approval. The workspace handler now receives its pipeline at startup. The proposal says “Needs owner” or “Was due” with the historical date, and skips unready tasks. A 30-minute proposal lifetime, complete paginated reads and a fresh comparison before insertion protect against stale work. The release, deployment and model configuration remain on hold.
+
+The implementation review identified four cases. A legacy task on the same message now gets a content comparison. The gateway rechecks thread state after asynchronous duplicate analysis. Quoted deadlines require complete tokens. Elapsed hours use the source instant through daylight saving transitions. All four have regression tests.
+
+**Qualification failed.** See the [test record](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md). Preserve all threshold and review history. The new holdout is spent. A subsequent iteration needs stronger open-task recall without restoring finished tasks, a separate review of ownership errors, a new unseen set, and two independent reviews. The older ordinary-message replay failures also remain open. Preserve the task clone for its local commits. No release qualification, PR publication, automatic restart or timer.

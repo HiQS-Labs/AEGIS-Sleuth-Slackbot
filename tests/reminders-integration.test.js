@@ -154,6 +154,72 @@ describe('RemindersModule integration via MockSlackApp', () => {
     await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
   });
 
+  test.each([false, true])('a real thread mention saves each task once and respects cancellation during dedup (%s)', async ArgCancel => {
+    const Changes = [];
+    const WorkspaceInfo = MakeWorkspaceInfo('task_proposal');
+    await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
+    const Root = '1800000000.123456';
+    const Request = { channel: 'C_GENERAL', user: 'U_REQUESTER', thread_ts: Root };
+    const Tasks = ['Send invoice', 'Check inventory'];
+    const Owners = ['U12345678', 'U99999999'];
+    const MockProcess = jest.fn(async (ArgInput, _ArgInstructions, ArgSchema) => {
+      if(ArgSchema.name === 'multi_task_extraction') return {
+        candidates: Tasks.map((title, Index) => ({
+          title, taskIndex: Index + 1, sourceMessageNumbers: [1], sourceTs: ['bogus'], assigneeID: Owners[Index],
+          deadline: 'June 1 2099', deadlineMessageNumber: 2, deadlineResolution: 'explicit', confidence: 'high',
+          flag: null, duplicateOpenReminderID: null,
+        })), rationale: 'two independent tasks'
+      };
+      if(ArgInput.includes('BASE DATE:')) return {
+        year: 2099, month: 6, day: 1, hour: 8, minute: 0, second: 0, rationale: 'June 1'
+      };
+      if(ArgInput.includes('existing_reminders')) {
+        if(ArgCancel) Changes.push({ user: Request.user, ts: '4102444800.000002', text: 'Cancel the inventory check' });
+        return { recommendation: 'schedule', rationale: 'distinct' };
+      }
+      throw new Error('unexpected second analysis');
+    });
+    MockWorkspaceAI.mockImplementation(() => ({
+      ProcessMessageWithJsonResponseAsync: MockProcess, ComplexModelName: 'gpt-4o', DefaultModelName: 'gpt-4o-mini'
+    }));
+    const SlackApp = new MockSlackApp({ WorkspaceInfo, ChannelIdsByName: { 'test-reminders': 'C_REMINDERS' },
+      ThreadMessagesById: { [`C_GENERAL:${Root}`]: [
+        { user: Request.user, ts: Root, text: '<@U12345678> Send invoice, <@U99999999> Check inventory' },
+        { user: Request.user, ts: '1800000100.123456', text: 'Both due June 1 2099' }
+      ] } });
+    const ReadAsync = SlackApp.GetConversationMessagesAsync.bind(SlackApp);
+    SlackApp.GetConversationMessagesAsync = async (...ArgArgs) => [...await ReadAsync(...ArgArgs), ...Changes];
+    const Reminders = new RemindersModule(SlackApp);
+    await Reminders.StartAsync(EmptyWorkspaceStats);
+    try {
+      const Mention = (ArgText, ArgTs) => SlackApp.SimulateAppMentionAsync({ ...Request, ts: ArgTs, text: `${SlackApp.AppMentionString} ${ArgText}` });
+      await Mention('find tasks in this thread', '1800000200.123456');
+      expect(SlackApp.SentMessages.at(-1)?.text).toContain('Due Jun 1, 2099');
+      expect(Reminders.GetAllReminders()).toHaveLength(0);
+      await Mention('confirm', '4102444800.000001');
+      if(ArgCancel) {
+        expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 1 reminder');
+        expect(Reminders.GetAllReminders().map(ArgR => ArgR.AssigneeID)).toEqual([Owners[0]]);
+        return;
+      }
+      expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 2 reminders');
+      await Mention('find tasks in this thread', '4102444800.000002');
+      await Mention('confirm', '4102444800.000003');
+      const Records = JSON.parse(await fs.readFile(GetReminderRuntimePaths(WorkspaceInfo.WORKSPACE_NAME).remindersFilePath, 'utf8'));
+      expect(Records).toHaveLength(2);
+      for(const [Index, Title] of Tasks.entries()) {
+        const Record = Records.find(ArgR => ArgR.AssigneeID === Owners[Index]);
+        expect(Record).toMatchObject({ OriginalMessageID: Root, ShouldPostOn: '2099-06-01T15:00:00.000Z' });
+        expect(Record.ReminderMessageText).toContain(Title);
+        expect(await BuildCompactTextForReminder(SlackApp, Reminders.GetAllReminders().find(ArgR => ArgR.ReminderID === Record.ReminderID), 'A')).toContain(Title);
+        expect(SlackApp.SentMessages.some(ArgMsg => ArgMsg.metadata && ArgMsg.text.includes(Title))).toBe(true);
+      }
+    } finally {
+      await Reminders.StopAsync();
+      await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
+    }
+  });
+
   describe('show reminders', () => {
     test('show reminders posts empty-state message when queue is empty', async () => {
       const SlackApp = new MockSlackApp({ WorkspaceInfo: TestWorkspaceInfo });

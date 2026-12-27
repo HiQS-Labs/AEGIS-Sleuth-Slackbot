@@ -547,6 +547,24 @@ describe('POST /workspace/:name/reminders/bulk (GH-279)', () => {
     TestSlackApps.clear();
   });
 
+  test('review rejects changed work and a disappearing retained copy between writes', async () => {
+    const expected = ['r1', 'r2', 'keep'].map(ReminderID => ({ ReminderID, ReminderMessageText: 'Send invoice', AssigneeIDs: ['UA'] }));
+    const reviewedActions = ['r1', 'r2'].map(reminderId => ({ reminderId, action: 'cancel' }));
+    const Pending = JSON.parse(JSON.stringify(expected));
+    const Cancel = jest.fn(async () => { Pending.pop(); return true; });
+    TestSlackApps.set(TestWorkspaceName, { RemindersModule: { GetAllReminders: () => Pending, CancelReminderFromListAsync: Cancel } });
+    Pending[0].AssigneeIDs = ['UB'];
+    const Stale = await PostAsync(BulkPath, { expected, reviewedActions });
+    expect(Stale.data.counts).toEqual({ error: 2 });
+    expect(Cancel).not.toHaveBeenCalled();
+    Pending[0].AssigneeIDs = ['UA'];
+    const Result = await PostAsync(BulkPath, { expected, reviewedActions });
+    expect(Result.data.counts).toEqual({ canceled: 1, error: 1 });
+    expect(Cancel).toHaveBeenCalledTimes(1);
+    expect(Cancel.mock.calls[0][2].ExpectedVersion).toHaveLength(16);
+    expect((await PostAsync(BulkPath, { expected, actions: reviewedActions })).success).toBe(false);
+  });
+
   test('requires the bearer token', async () => {
     InstallMockModule(['r1']);
     const Result = await PostAsync(BulkPath, { actions: [{ reminderId: 'r1', action: 'complete' }] }, null);

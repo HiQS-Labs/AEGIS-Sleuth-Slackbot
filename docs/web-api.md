@@ -377,6 +377,8 @@ for reminder in payload["data"]["reminders"]:
 
 ## POST /workspace/:name/reminders/bulk
 
+Operator cleanup with `--expect` sends `{ reviewedActions, expected }`. This form supports complete, cancel and retitle. Each target must appear once in the expected array with its `ReminderID`, `ReminderMessageText` and any other fields relied on during review. Include retained duplicate records as additional expectations. Before each edit the API compares remaining expectations with live records and refuses stale work. Edits already applied remain in effect. Re-read the results before retrying. An older server rejects this envelope because it lacks `actions`. Principal requests continue to use version checks.
+
 ### Description
 Closes or edits a batch of live reminders in a running workspace (GH-279, GH-290). Each item goes through the
 reminders module's existing writers, so it behaves like the matching Slack action:

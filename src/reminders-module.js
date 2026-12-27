@@ -103,6 +103,7 @@ const { CollectDiagnosticsBaselineAsync, FormatDiagnosticsBaselineLines } = requ
  * @property {string}  TargetChannelID     ID of the channel where the reminder will be posted.
  * @property {string}  OriginalChannelID   ID of the channel where the original message was posted.
  * @property {string|null} [OriginalChannelName] Name of the channel where the original message was posted (stored when accessible, backwards compatible).
+ * @property {string} [ConfirmedTask] Normalized task identity for distinct reviewed tasks from one source.
  * @property {string}  OriginalMessageID   ID of the message that the reminder is for.
  * @property {string|null} [OriginalThreadTs] Root thread timestamp of the original message (null for top-level messages, backwards compatible).
  * @property {string}  OriginalSenderID    ID of the user who sent the original message.
@@ -439,6 +440,8 @@ class RemindersModule {
     }
 
     this.#AppMentionHandler = new RemindersAppMentionHandler({
+      // the workspace pipeline is constructed later in StartAsync.
+      GetAIPipeline: () => this.#AIPipeline,
       GetPendingReminders: () => this.#PendingRemindersQueue,
       GetRemindersTargetingUserID: (/** @type {string} */ ArgUserID) => this.#GetRemindersTargetingUserID(ArgUserID),
       GetRemindersInvolvingUserID: (/** @type {string} */ ArgUserID) => this.#GetRemindersInvolvingUserID(ArgUserID),
@@ -469,7 +472,8 @@ class RemindersModule {
         /** @type {any} */ ArgLiveReplyText,
         /** @type {any} */ ArgUsedEnrichedThreadContext,
         /** @type {any} */ ArgEnrichment,
-        /** @type {any} */ ArgExplicitSchedule
+        /** @type {any} */ ArgExplicitSchedule,
+        /** @type {any} */ ArgReviewedTask
       ) =>
         this.#TryScheduleRemindersAsync(
           ArgSlackApp,
@@ -482,7 +486,8 @@ class RemindersModule {
           ArgLiveReplyText,
           ArgUsedEnrichedThreadContext,
           ArgEnrichment,
-          ArgExplicitSchedule
+          ArgExplicitSchedule,
+          ArgReviewedTask
         ),
       CheckRemindersAsync: (/** @type {any} */ ArgIgnoreSnooze) => this.#CheckRemindersAsync(ArgIgnoreSnooze),
     });
@@ -2037,6 +2042,7 @@ class RemindersModule {
    * which earlier message supplied the context and which structural path resolved it. Recorded on the
    * reminder and in the ledger so a WRONG stitch is auditable after the fact instead of silent. Null
    * on every non-enriched path, and absent-stays-absent all the way to the event payload.
+   * @param {{Due: Date, IsCurrent: () => boolean, VerifyAsync: () => Promise<boolean>}} [ArgReviewedTask] Frozen proposal values.
    * @param {boolean} [ArgExplicitSchedule] Confirmed proposal/task-above intent; keeps normal date/dedup semantics.
    * @returns {Promise<boolean>}
    */
@@ -2051,7 +2057,8 @@ class RemindersModule {
     /** @type {string|null} */ ArgLiveReplyText = null,
     ArgUsedEnrichedThreadContext = false,
     /** @type {{SourceTs: string|null, Path: string}|null} */ ArgEnrichment = null,
-    ArgExplicitSchedule = false
+    ArgExplicitSchedule = false,
+    ArgReviewedTask = undefined
   ) {
     if(!this.#AIPipeline) {
       this.#SlackApp.Logger.warn('skipping reminder scheduling before reminders startup finished initializing.');
@@ -2069,7 +2076,13 @@ class RemindersModule {
     // analyze the message for reminders.
     // quoted text is ignored, except for force-schedule (:alarm_clock:), which is explicit intent.
     // GH-239: an enriched reply carries earlier thread messages; opt-outs are judged on the live reply.
-    let AnalysisResult = await this.#AIPipeline.AnalyzeMessageForRemindersAsync(
+    // a reviewed proposal has already passed thread analysis. Do not ask a second model to rewrite it.
+    const TaskKey = ArgReviewedTask ? ArgMessageText.trim().toLowerCase().replace(/\s+/g, ' ') : '';
+    let AnalysisResult = ArgReviewedTask ? {
+      recommendation: 'schedule', rationale: 'Confirmed thread task',
+      reminders: [{ actionable_language: ArgMessageText, scheduling_trigger: ArgReviewedTask.Due.toISOString(),
+        reminder_message: ArgMessageText }]
+    } : await this.#AIPipeline.AnalyzeMessageForRemindersAsync(
       ArgMessageText, {
         Mode: ArgForceSchedule ? 'force' : 'auto',
         ExplicitSchedule: ArgExplicitSchedule,
@@ -2194,7 +2207,7 @@ class RemindersModule {
     // text the title contract refused gets one constrained re-synthesis, and the repaired title is
     // written onto the candidate (with `title_repair` recording what it replaced) so every later
     // selection — dedupe, pointer filter, stored task, confirmation, triage — reads the same title.
-    AnalysisResult.reminders = await this.#RepairRefusedTitlesAsync(
+    if(!ArgReviewedTask) AnalysisResult.reminders = await this.#RepairRefusedTitlesAsync(
       AnalysisResult.reminders, DisplaySourceMessageText, SynthesisOn, ArgMessageText, StructuralPath,
     );
 
@@ -2204,7 +2217,10 @@ class RemindersModule {
       AnalyzedText: ArgMessageText, SynthesisOn, Enriched: ArgUsedEnrichedThreadContext,
       LiveReplyText: ArgLiveReplyText || '',
     });
-    for(const View of Plan.Views.values()) this.#ReportTaskSelection(View.Selection);
+    for(const View of Plan.Views.values()) {
+      if(ArgReviewedTask) View.Text = ArgMessageText;
+      else this.#ReportTaskSelection(View.Selection);
+    }
     AnalysisResult.reminders = Plan.Candidates;
     if(Plan.DroppedReferenceCount > 0) {
       ArgSlackApp.Logger.warn(
@@ -2231,7 +2247,9 @@ class RemindersModule {
       ArgSlackApp.Logger.info(`\nscheduling ${CurrentReminders.length} reminders for trigger: "${CurrentTrigger}"`);
 
       // extract the date from the trigger.
-      let ExtractionResult = await this.#AIPipeline.ExtractDateWithGptAsync(CurrentTrigger);
+      let ExtractionResult = ArgReviewedTask
+        ? { success: true, date: ArgReviewedTask.Due, phrase: CurrentTrigger, wasAdjustedForward: false }
+        : await this.#AIPipeline.ExtractDateWithGptAsync(CurrentTrigger);
 
       // GH-114: force-schedule (the :alarm_clock: reaction) is meant to create a reminder
       // unconditionally, but the whole-message "tomorrow morning" fallback above only fires when
@@ -2311,7 +2329,7 @@ class RemindersModule {
           `Candidates=${CurrentReminders.length}.`
         );
       }
-      const AssigneeIDs = Ownership.assigneeIDs.length > 0 ? Ownership.assigneeIDs : [ArgUserID];
+      const AssigneeIDs = !ArgReviewedTask && Ownership.assigneeIDs.length > 0 ? Ownership.assigneeIDs : [ArgUserID];
       ArgSlackApp.Logger.info(
         `reminder ownership: resolved_by=${Ownership.resolvedBy} assignees=${AssigneeIDs.length}` +
         ` mentions=${ExtractedAssigneeIDs.length} notify=${Ownership.notifyIDs.length}` +
@@ -2324,6 +2342,7 @@ class RemindersModule {
       // create the reminder object via the FSM factory (owns ReminderID, CreatedOn, State, IgnoreSnooze).
       const NewReminderInfo = this.#MakeScheduledReminder({
         ShouldPostOn: ExtractionResult.date,
+        ...(ArgReviewedTask ? { ConfirmedTask: TaskKey } : {}),
         TargetChannelID: TargetChannelID,
         OriginalChannelID: ArgChannelID,
         OriginalChannelName: OriginalChannelName,
@@ -2336,7 +2355,7 @@ class RemindersModule {
         // GH-43 Phase 3: the addressees of a first-person commitment. Before this they were computed
         // and thrown away, so "@a @b … i'll deploy tomorrow" lost every trace that @a and @b were
         // told. Persisted as a record of intent only — see the ReminderInfo typedef.
-        NotifyIDs: Ownership.notifyIDs.filter(ArgID => !AssigneeIDs.includes(ArgID)),
+        NotifyIDs: ArgReviewedTask ? [] : Ownership.notifyIDs.filter(ArgID => !AssigneeIDs.includes(ArgID)),
         GitHubUrls: GitHubUrls.length > 0 ? GitHubUrls : null,
         // GH-55 antecedent provenance. Spread conditionally so a non-enriched reminder carries no
         // such key at all — the same absent-stays-absent discipline the NotifyIDs emission documents,
@@ -2393,6 +2412,11 @@ class RemindersModule {
         }
       }
 
+      // dedup may have awaited a model. Fence superseded scans and concurrent retries at queue insertion.
+      if(ArgReviewedTask && (!await ArgReviewedTask.VerifyAsync() || !ArgReviewedTask.IsCurrent()
+        || ArgReviewedTask.Due.getTime() <= Date.now()
+        || this.#PendingRemindersQueue.some(ArgR => RemindersAIPipeline.MatchesSourceTask(ArgR, NewReminderInfo)))) return false;
+
       // queue the reminder to be posted at the appropriate time.
       try {
         await this.#QueueReminderAsync(NewReminderInfo);
@@ -2419,6 +2443,7 @@ class RemindersModule {
         }
       } catch(error) {
         ArgSlackApp.Logger.error("failed to queue reminder:", error);
+        if(ArgReviewedTask) throw error;
       }
     }
 
