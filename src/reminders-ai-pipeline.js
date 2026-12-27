@@ -55,7 +55,7 @@ const MultiTaskExtractionDecisionSpec = Object.freeze({
   RequiredFields: [],
   // this path has always used the complex model — the reason AiDecisionSpec grew ModelName.
   ModelName: null, // set per-call in ExtractMultiTaskCandidatesAsync (see WithComplexModel below)
-  PromptVersion: 'multi-task-v1',
+  PromptVersion: 'multi-task-v2',
   SchemaVersion: 'multi-task-schema-v1',
   /**
    * @param {any} ArgResponse

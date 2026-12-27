@@ -33,6 +33,11 @@
   **Technical:** <the detailed engineering notes, as before>
 -->
 
+## 1.4.357 - 2026-12-26
+When you ask me to pull the tasks out of a thread, I now give each one to the person who was asked to do it. Before, I could hand a request back to whoever made it. If a thread doesn't say who should do something, I'll show it as unassigned instead of guessing.
+
+**Technical:** GH-340: `multi-task-extraction-instructions.md` resolved the assignee to "the user from the source message", so models that follow instructions closely assigned requests to their author. The rule now names the person asked, keeps the author only for their own commitments, and returns null when neither is clear. The prompt version moves to `multi-task-v2`; the participant guard in `ExtractMultiTaskCandidatesAsync` is unchanged.
+
 ## 1.4.356 - 2026-12-26
 I can now read a long thread through to the end instead of giving up partway, and I can work out due dates when your workspace runs me on Claude Haiku 5.5. Until now that model turned down every due-date request, so a message with a date got no reminder.
 
