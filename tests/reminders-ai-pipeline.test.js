@@ -759,6 +759,15 @@ describe('RemindersAIPipeline', () => {
         expect(Instructions).toContain("must never take the `BASE DATE`'s own `8 AM` when that is already earlier than the `BASE DATE`");
         expect(Instructions).toContain("must not resolve to the `BASE DATE`'s own `8 AM` when that is already past");
       });
+
+      it('gives the date extractor rules for "asap" and "end of day"', () => {
+        const InstructionsPath = path.join(__dirname, '..', 'data', 'static', 'ai', 'date-extraction-instructions.md');
+        const Instructions = fs.readFileSync(InstructionsPath, 'utf8');
+
+        expect(Instructions).toContain('Treat `asap` and `as soon as possible` the same as `today`: `3 hours` after the `BASE DATE`');
+        expect(Instructions).toContain('Treat `end of day`, `EOD`, `close of business` and `COB` as `5 PM`, never the `8 AM` default');
+        expect(Instructions).toContain('If the `BASE DATE` is already at or past `5 PM`, use `3 hours` after the `BASE DATE` instead');
+      });
     });
 
     it('should apply jitter for calendar-digit triggers but not explicit clock times', async () => {
