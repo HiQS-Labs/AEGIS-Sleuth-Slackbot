@@ -6,10 +6,10 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
-const USAGE = 'usage: find-closed-issue-reminders.mjs <backup.json>';
+const usage = 'usage: find-closed-issue-reminders.mjs <backup.json>';
 // case-insensitive like src/github-url-utils.js: `GitHub.com` is the same host, and a missed open
 // link would turn a mixed reminder into an all-closed one.
-const LINK_PATTERN = /https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)/gi;
+const LinkPattern = /https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)/gi;
 
 function fail(ArgMessage) {
   process.stderr.write(`${ArgMessage}\n`);
@@ -19,7 +19,7 @@ function fail(ArgMessage) {
 /** links from the server-tagged GitHubUrls and from the reminder text, as `owner/repo/number`. */
 function ExtractRefs(ArgReminder) {
   const text = [...(Array.isArray(ArgReminder.GitHubUrls) ? ArgReminder.GitHubUrls : []), ArgReminder.ReminderMessageText || ''].join(' ');
-  return [...new Set([...text.matchAll(LINK_PATTERN)].map(ArgMatch => `${ArgMatch[1]}/${ArgMatch[2]}/${ArgMatch[3]}`))];
+  return [...new Set([...text.matchAll(LinkPattern)].map(ArgMatch => `${ArgMatch[1]}/${ArgMatch[2]}/${ArgMatch[3]}`))];
 }
 
 /** the issues endpoint answers for PRs too; any failure is `unknown`, never closed. */
@@ -51,7 +51,7 @@ function FirstTitle(ArgText) {
 }
 
 const BackupPath = process.argv[2];
-if(!BackupPath || process.argv.length > 3) fail(USAGE);
+if(!BackupPath || process.argv.length > 3) fail(usage);
 let reminders;
 try {
   reminders = JSON.parse(fs.readFileSync(BackupPath, 'utf8'));

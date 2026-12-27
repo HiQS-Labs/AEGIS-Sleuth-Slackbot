@@ -263,7 +263,8 @@ async function JudgeReminderTextAsync(ArgText, ArgOptions = {}) {
   // a long explicit request uses the existing manual synthesis/default-time path, not a raw-text override.
   const LongLiveMessage = IsLongReminderMessage(typeof ArgOptions.LiveText === 'string' ? ArgOptions.LiveText : Text);
   if(Analysis.recommendation === 'ignore' && !LongLiveMessage) {
-    const Detection = DetectDirectAskWithTimeTrigger(Own);
+    // only the live reply can supply a fallback ask or trigger. Never copy the context block into a task.
+    const Detection = DetectDirectAskWithTimeTrigger(ArgOptions.LiveText ?? Own);
     if(Detection) {
       if(ArgOptions.Logger && typeof ArgOptions.Logger.info === 'function')
         ArgOptions.Logger.info('deterministic reminder fallback activated for direct request with time trigger.');

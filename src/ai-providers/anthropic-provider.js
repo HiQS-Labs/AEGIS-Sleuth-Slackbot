@@ -8,8 +8,8 @@
 
 // max output tokens per response. Sleuth's response payloads (chat replies, JSON schemas
 // for reminders/date extraction) are small enough that 4K is generous; raising it costs
-// nothing on cache reads but caps streaming-less HTTP timeouts at SDK defaults. If a future
-// path needs longer outputs it should pass max_tokens via an options argument.
+// nothing on cache reads but caps streaming-less HTTP timeouts at SDK defaults. JSON calls that
+// need longer outputs pass `maxOutputTokens` in their request options.
 const DEFAULT_MAX_TOKENS = 4096;
 
 /**
@@ -79,7 +79,7 @@ class AnthropicProvider {
    * @param {string} ArgSystemInstructions
    * @param {object} ArgJsonSchemaObject Either the OpenAI `{name, strict, schema}` envelope or a bare JSON Schema.
    * @param {string} ArgModelName
-   * @param {{ signal?: AbortSignal, timeout?: number, maxRetries?: number }} [ArgRequestOptions] Optional request deadline.
+   * @param {{ signal?: AbortSignal, timeout?: number, maxRetries?: number, maxOutputTokens?: number }} [ArgRequestOptions] Optional request deadline and reply limit.
    * @returns {Promise<object>}
    */
   async ProcessMessageWithJsonResponseAsync(ArgMessageText, ArgSystemInstructions, ArgJsonSchemaObject, ArgModelName, ArgRequestOptions = undefined) {
@@ -89,7 +89,7 @@ class AnthropicProvider {
     // calls with the same schema-backed system prompt (reminder extraction, deduplication, etc.).
     const Response = await this.#Anthropic.messages.create(/** @type {any} */ ({
       model: ArgModelName,
-      max_tokens: DEFAULT_MAX_TOKENS,
+      max_tokens: ArgRequestOptions?.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
       system: [{ type: 'text', text: ArgSystemInstructions, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: ArgMessageText }],
       output_config: { format: { type: 'json_schema', schema: InnerSchema } },

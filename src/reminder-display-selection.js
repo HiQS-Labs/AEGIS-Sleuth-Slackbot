@@ -2,6 +2,7 @@
 
 const TaskGrounding = require('./task-grounding');
 const TitleContract = require('./reminder-title-contract');
+const { LIVE_MESSAGE_HEADER } = require('./reminder-context-resolution');
 const { IsLongReminderMessage } = require('./reminder-judgement');
 
 /**
@@ -210,7 +211,7 @@ function SelectTaskTextRaw(ArgReminderInfo, ArgNormalizedOriginalText = '', ArgS
   // (GH-243). The verbatim text is not a candidate at all for a long source.
   const LongSource = IsLongReminderMessage(ArgNormalizedOriginalText) || IsLongReminderMessage(ArgAnalyzedSourceText);
 
-  const RawReminderMessage = (Candidate.reminder_message || '').trim();
+  const RawReminderMessage = RepairNotificationTitle((Candidate.reminder_message || '').trim(), ArgAnalyzedSourceText);
   const ActionableLanguage = (Candidate.actionable_language || '').trim();
 
   // THE GROUNDING CONSTRAINT (GH-43 Phase 3). Synthesis is only safe because the title is checked
@@ -398,6 +399,24 @@ function ContextLinesOf(ArgAnalyzedSourceText) {
 }
 
 /**
+ * Restore the effective month of a proposed change without touching the notification trigger.
+ * @param {string} ArgTitle
+ * @param {string} ArgSource
+ */
+function RepairNotificationTitle(ArgTitle, ArgSource) {
+  // ponytail: only normalize a direct reply about one matching topic. Existing exact dedup handles the rest.
+  const topic = ArgTitle.match(/^(?:tell|inform|notify)(?: them)? about (.+?)[.]?$/i)?.[1];
+  if(!topic || !ArgSource?.includes(LIVE_MESSAGE_HEADER)) return ArgTitle;
+  const [proposal, question, reply] = ContextLinesOf(ArgSource).slice(-3);
+  if(!/^(?:should|shall|can) we (?:tell|inform|notify) them\?$/i.test(question)
+    || !/^(?:yes[, ]+)?i(?:['’]ll| will) (?:tell|inform|notify) them(?: (?:by )?(?:today|tonight|tomorrow|eod|cob))?[.!]?$/i.test(reply)) return ArgTitle;
+
+  const change = proposal.match(/^we (?:should|plan to|will) ([^.!?]+) for (January|February|March|April|May|June|July|August|September|October|November|December)\.?$/i);
+  if(!change || !TitleNamesObjectRef(topic, change[1]) || !TitleNamesObjectRef(change[1], topic)) return ArgTitle;
+  return `Tell them about ${topic} for ${change[2]}`;
+}
+
+/**
  * Choose the subordinate context line for one reminder candidate, or `''` when there is none.
  *
  * Three things suppress it, each for its own reason:
@@ -560,7 +579,36 @@ function DropUnresolvedReferenceCandidates(ArgRendered, ArgEnriched, ArgIsUnreso
   return { kept: Kept, droppedCount: All.length - Kept.length };
 }
 
+/**
+ * A status alone can omit the action. Only recover it from the final cited exchange
+ * when the same owner explicitly says the update is outstanding.
+ * @param {{title: string, sourceTs: string[], assigneeID: string|null}} ArgTask
+ * @param {{ts: string, text: string, user: string}[]} ArgMessages Human messages before the scan.
+ */
+function RepairThreadTaskTitle(ArgTask, ArgMessages) {
+  const { title, sourceTs: sources, assigneeID: owner } = ArgTask;
+  const status = /^next up (?:is|will be) (([\w-]+) (?:production|staging))$/i.exec(title);
+  if(!status || !owner || sources?.length !== 3 || ArgMessages.length < 3) return title;
+
+  const exchange = ArgMessages.slice(-3);
+  const [lead, question, reply] = exchange;
+  if(!exchange.every(ArgMessage => sources.includes(ArgMessage.ts)) || lead.text.trim() !== title ||
+      lead.user !== owner || reply.user !== owner || !question.text.startsWith(`<@${owner}>`) ||
+      !reply.text.startsWith(`<@${question.user}>`)) return title;
+
+  const answer = TitleContract.NormalizeReminderTitle(reply.text).text;
+  if(!/^not yet[.!]?(?: sorry[\w ]*[.!]?)?$/i.test(answer) || /\b(?:but|now|done|instead|cancel\w*)\b/i.test(answer)) return title;
+  const request = TitleContract.NormalizeReminderTitle(question.text).text;
+  const update = /^did you update ([\w-]+)(?:\.[\w-]+)* ([\w-]+)(?: with this)?\?$/i.exec(request);
+  if(!update || update[1].toLowerCase() !== status[2].toLowerCase()) return title;
+
+  const repaired = `Update ${update[2]} on ${status[1]}`;
+  return TitleContract.ValidateReminderTitle(repaired).ok && !TaskGrounding.UngroundedTerms(repaired, lead.text + ' ' + request).length
+    ? repaired : title;
+}
+
 module.exports = {
+  RepairThreadTaskTitle,
   SelectTaskText, SelectContextLine, DropUnresolvedReferenceCandidates, StripContextMarkers,
   ValidateReminderCandidate, IsObjectRefGrounded, TitleNamesObjectRef,
 };

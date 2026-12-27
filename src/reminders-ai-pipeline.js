@@ -3,10 +3,23 @@
 const fs = require('fs').promises;
 const path = require('path');
 const DateUtils = require('./date-utils');
+const SlackFormatUtils = require('./slack-format-utils');
 const { DecideAsync } = require('./ai-decision');
 const DecisionExplain = require('./decision-explain');
 const ReminderOwnership = require('./reminder-ownership');
 const ReminderJudgement = require('./reminder-judgement');
+
+/**
+ * The date prompt converts explicit zones to BASE OFFSET before returning clock components.
+ * Match zone notation separately from local dates such as 2027-03-15 and 3/15.
+ * @param {string} ArgPhrase
+ */
+function HasExplicitTimeZone(ArgPhrase) {
+  const ZoneAbbreviation = /\b(?:UTC|GMT|[ECMP][DS]?T|[ANH][DS]T|AK[DS]T|[CEW]ES?T|BST|IST|[ECW]AT|SAST|[JK]ST|HKT|SGT|ICT|PKT|MSK|A[ECW][DS]T|NZ[DS]T)\b/i;
+  const ZoneName = /\b(?:[a-z_]+\/[a-z_]+|(?:pacific|mountain|central|eastern|central european|east africa|india|japan|british) (?:(?:standard|summer|daylight) )?time)\b/i;
+  const NumericOffset = /(?:^|[\s(]|\d:\d\d|[ap]m)[+-](?:[01]\d|2[0-3]):?[0-5]\d\b|\d{2}:\d{2}(?::\d{2})?Z\b/i;
+  return ZoneAbbreviation.test(ArgPhrase) || ZoneName.test(ArgPhrase) || NumericOffset.test(ArgPhrase);
+}
 
 // deduplication decision spec. Prompt assets and validation live with the shared decision helper;
 // only the payload shaping below is dedup-specific.
@@ -55,8 +68,8 @@ const MultiTaskExtractionDecisionSpec = Object.freeze({
   RequiredFields: [],
   // this path has always used the complex model — the reason AiDecisionSpec grew ModelName.
   ModelName: null, // set per-call in ExtractMultiTaskCandidatesAsync (see WithComplexModel below)
-  PromptVersion: 'multi-task-v1',
-  SchemaVersion: 'multi-task-schema-v1',
+  PromptVersion: 'multi-task-v5',
+  SchemaVersion: 'multi-task-schema-v2',
   /**
    * @param {any} ArgResponse
    * @returns {void}
@@ -81,6 +94,10 @@ const MultiTaskExtractionDecisionSpec = Object.freeze({
     };
   },
 });
+
+// reply limit for whole-thread extraction. A long thread lists many tasks, and models that think
+// first spend the same allowance, so the providers' usual 2K-4K limit cut these replies off.
+const MultiTaskMaxOutputTokens = 16000;
 
 /**
  * The multi-task spec bound to a concrete model name. The model is a per-workspace runtime value, so
@@ -142,8 +159,8 @@ const ReminderAnalysisDecisionSpec = Object.freeze({
   SchemaFile: 'reminders-schema.json',
   RequiredFields: [],
   Validate: ValidateReminderAnalysis,
-  PromptVersion: 'reminders-v1',
-  SchemaVersion: 'reminders-schema-v1',
+  PromptVersion: 'reminders-v2',
+  SchemaVersion: 'reminders-schema-v2',
   /**
    * Facts a human needs to explain why this message rendered the reminder it did. These are the
    * GH-337 Phase 4 routing facts, which until now existed only in a server log line.
@@ -218,6 +235,8 @@ function GetReminderThreadIdentity(ArgReminderInfo) {
  * @property {string[]} sourceTs
  * @property {string|null} assigneeID
  * @property {string|null} deadline
+ * @property {number|null} deadlineMessageNumber
+ * @property {string|null} [deadlineTs]
  * @property {'explicit'|'convention'|'blank'} deadlineResolution
  * @property {'high'|'low'} confidence
  * @property {string|null} flag
@@ -937,16 +956,27 @@ class RemindersAIPipeline {
   /**
    * Extract a date using the OpenAI API from the given scheduling trigger.
    * @param {string} ArgSchedulingTrigger Scheduling trigger extracted by the AnalyzeMessageForRemindersAsync method.
+   * @param {Date} [ArgSourceDate] Resolve a proposal at the time of its evidence, without rescheduling it.
    * @returns {Promise<DateExtractionResult>}
    */
-  async ExtractDateWithGptAsync(ArgSchedulingTrigger) {
+  async ExtractDateWithGptAsync(ArgSchedulingTrigger, ArgSourceDate = undefined) {
     // ensure AI system instructions and schema are loaded.
     await this.LoadInstructionsAndSchemaAsync();
 
     // get and save the current time in UTC to compare against the extracted date later. NOTE: we do this early and save
     // the value so that if we are debugging and stepping through the code, time is essentially frozen at this point and
     // extraction won't fail due to the extracted date being in the past by the time we reach the end of this function.
-    const CurrentUtcDate = new Date();
+    const CurrentUtcDate = ArgSourceDate ?? new Date();
+    if(ArgSourceDate) {
+      // elapsed hours are independent of changes in the calendar clock.
+      const relative = ArgSchedulingTrigger.trim().match(/^in\s+(\d+)\s+(minutes?|hours?)$/i);
+      const urgent = /^(?:asap|as soon as possible|today|later today)$/i.test(ArgSchedulingTrigger.trim());
+      if(urgent || relative) {
+        const minutes = relative ? Number(relative[1]) * (/^h/i.test(relative[2]) ? 60 : 1) : 180;
+        const instant = new Date(ArgSourceDate.getTime() + minutes * 60000);
+        return { success: Number.isFinite(instant.getTime()), date: instant, phrase: ArgSchedulingTrigger };
+      }
+    }
 
     // get the current date in the main time zone to use as the BASE DATE for extraction.
     const LocalizedBaseDate = DateUtils.GetLocalizedUtcDate(this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE, CurrentUtcDate);
@@ -954,7 +984,7 @@ class RemindersAIPipeline {
     // get the time zone offset in minutes for the main time zone. This is used to adjust the extracted date to UTC and
     // is passed to the GPT model as part of the input text to ensure the model can also perform adjustments when dealing
     // with explicit time zones in the scheduling trigger (e.g. "tomorrow at 8:00 AM EST").
-    const MainTimeZoneOffsetInMinutes = DateUtils.GetTimeZoneOffsetInMinutes(this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE);
+    const MainTimeZoneOffsetInMinutes = DateUtils.GetTimeZoneOffsetInMinutes(this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE, CurrentUtcDate);
 
     // compose the input text to be processed by the GPT model. NOTE: we remove the "GMT" suffix from the base date
     // since it has been localized to the main time zone and we don't want to confuse the GPT model with the time zone
@@ -991,6 +1021,18 @@ class RemindersAIPipeline {
 
     // convert the extracted anchor date back to UTC to ensure consistency with the rest of the app.
     AnchorDate.setUTCMinutes(AnchorDate.getUTCMinutes() - MainTimeZoneOffsetInMinutes);
+
+    if(ArgSourceDate) {
+      // wall-clock deadlines use the target day's offset. Explicit zones were already converted by the extractor.
+      const zone = this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE;
+      if(!HasExplicitTimeZone(ArgSchedulingTrigger)) {
+        const offset = DateUtils.GetTimeZoneOffsetInMinutes(zone, AnchorDate);
+        AnchorDate.setUTCMinutes(AnchorDate.getUTCMinutes() + MainTimeZoneOffsetInMinutes - offset);
+        if(DateUtils.GetTimeZoneOffsetInMinutes(zone, AnchorDate) !== offset)
+          return { success: false, date: null, phrase: "" };
+      }
+      return { success: true, date: AnchorDate, phrase: ArgSchedulingTrigger };
+    }
 
     let ExtractedDate = new Date(AnchorDate.getTime());
 
@@ -1044,6 +1086,19 @@ class RemindersAIPipeline {
   }
 
   /**
+   * Compare the reviewed task to a single pending record before and after async dedup.
+   * @param {import('./reminders-module').ReminderInfo} ArgExisting
+   * @param {import('./reminders-module').ReminderInfo} ArgCandidate
+   */
+  static MatchesSourceTask(ArgExisting, ArgCandidate) {
+    if(ArgExisting.OriginalMessageID !== ArgCandidate.OriginalMessageID) return false;
+    if(!ArgCandidate.ConfirmedTask) return true;
+    if(ArgExisting.OriginalChannelID !== ArgCandidate.OriginalChannelID) return false;
+    const key = ArgExisting.ConfirmedTask || SlackFormatUtils.ExtractKeyTasks(ArgExisting.ReminderMessageText).toLowerCase().trim().replace(/\s+/g, ' ');
+    return key === ArgCandidate.ConfirmedTask;
+  }
+
+  /**
    * Check if a reminder is a duplicate of any existing reminders.
    * @param {import('./reminders-module').ReminderInfo} ArgReminderInfo Reminder to check.
    * @returns {Promise<{recommendation: 'schedule'|'ignore', rationale: string, matched_by: 'message_id'|'semantic'|null}>}
@@ -1070,8 +1125,8 @@ class RemindersAIPipeline {
 
     // Fast check: is there already a reminder for this exact Slack message?
     const FoundDuplicateByMessageID = ExistingReminders.find(
-      /** @param {import('./reminders-module').ReminderInfo} reminder */
-      (reminder) => reminder.OriginalMessageID === ArgReminderInfo.OriginalMessageID
+      /** @param {import('./reminders-module').ReminderInfo} ArgReminder */
+      (ArgReminder) => RemindersAIPipeline.MatchesSourceTask(ArgReminder, ArgReminderInfo)
     );
     if (FoundDuplicateByMessageID) {
       return {
@@ -1165,7 +1220,11 @@ class RemindersAIPipeline {
         this.#WorkspaceAI,
         WithComplexModel(this.#WorkspaceAI.ComplexModelName),
         InputText,
-        { Capture: this.#DecisionCapture, Logger: this.#SlackApp && this.#SlackApp.Logger },
+        {
+          Capture: this.#DecisionCapture,
+          Logger: this.#SlackApp && this.#SlackApp.Logger,
+          RequestOptions: { maxOutputTokens: MultiTaskMaxOutputTokens },
+        },
       )
     );
 
@@ -1200,6 +1259,22 @@ class RemindersAIPipeline {
         );
       }
       Candidate.assigneeID = Constrained.assigneeID;
+      // trust Slack timestamps from the numbered transcript, never a model-generated timestamp.
+      const sources = Candidate.sourceMessageNumbers || [];
+      Candidate.sourceTs = sources.every(ArgN => Number.isInteger(ArgN) && ArgThreadMessages[ArgN - 1])
+        ? sources.map(ArgN => ArgThreadMessages[ArgN - 1].ts) : [];
+      // a blank resolution withdraws timing even when the response repeats the old phrase.
+      if(Candidate.deadlineResolution === 'blank') {
+        Candidate.deadline = null;
+        Candidate.deadlineMessageNumber = null;
+      }
+      const evidence = ArgThreadMessages[(Candidate.deadlineMessageNumber ?? 0) - 1];
+      const quoted = Candidate.deadlineResolution === 'explicit' && Candidate.deadline?.trim()
+        && evidence && new RegExp('(?<![\\p{L}\\p{N}])' + Candidate.deadline.trim().replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+          + '(?![\\p{L}\\p{N}])', 'iu').test(evidence.text);
+      const convention = Candidate.deadlineResolution === 'convention' && DeadlineConvention
+        && Candidate.deadline === DeadlineConvention && /\b(soon|later)\b/i.test(evidence?.text || '');
+      Candidate.deadlineTs = evidence && (quoted || convention) ? evidence.ts : null;
     }
 
     return Result;

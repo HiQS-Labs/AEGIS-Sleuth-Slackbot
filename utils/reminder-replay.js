@@ -243,9 +243,9 @@ function Grade(ArgScenario, ArgProduced) {
   // X" is trivially true of no reminders. Any graded scenario must therefore assert that something
   // happened, unless it is explicitly a nothing-should-schedule case. Found by Codex review.
   if(Object.keys(Expect).length > 0 && ArgProduced.length === 0 && !Expect.expectNone)
-    Failures.push('nothing was scheduled — negative expectations pass vacuously; set expectNone to assert this on purpose');
+    Failures.push('no visible task bullets — negative expectations pass vacuously; set expectNone to assert this on purpose');
   if(Expect.expectNone && ArgProduced.length > 0)
-    Failures.push(`expected nothing to be scheduled, got ${ArgProduced.length}`);
+    Failures.push(`expected no visible task bullets, got ${ArgProduced.length}`);
 
   for(const Item of ArgProduced)
     if(!Item.matched)
@@ -274,8 +274,11 @@ function Grade(ArgScenario, ArgProduced) {
       if(Item.text.length > Expect.maxTaskLength)
         Failures.push(`task is ${Item.text.length} chars, over the ${Expect.maxTaskLength} limit — likely the source message pasted back`);
 
+  // reminderCount historically counts visible bullets, which can share a stored record.
+  if(Expect.storedRecordCount !== undefined && Evidence?.RecordCount !== Expect.storedRecordCount)
+    Failures.push(`expected ${Expect.storedRecordCount} stored reminder record(s), got ${Evidence?.RecordCount ?? 'no record count'}`);
   if(Expect.reminderCount !== undefined && ArgProduced.length !== Expect.reminderCount)
-    Failures.push(`expected ${Expect.reminderCount} reminder(s), got ${ArgProduced.length}`);
+    Failures.push(`expected ${Expect.reminderCount} visible task bullet(s), got ${ArgProduced.length}`);
 
   // Per-bullet, not per-run: "the right user appears somewhere" is exactly the check that cannot
   // see a task assigned to the wrong person.
@@ -307,7 +310,7 @@ async function MainAsync() {
       continue;
     }
 
-    if(Produced.length === 0) console.log('   (no reminder scheduled)');
+    if(Produced.length === 0) console.log('   (no visible task bullets)');
     for(const Item of Produced) console.log(`   -> "${Item.text}"  [${Item.assignees.join(', ') || 'unassigned'}]`);
 
     const Failures = Grade(Scenario, Produced);

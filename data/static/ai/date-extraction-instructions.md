@@ -54,6 +54,9 @@ You must compute date and time components relative to the `BASE DATE` when the `
   - Treat `late afternoon` as `3 PM`.
   - Treat `evening` as `6 PM`.
   - Treat `night` or `tonight` or `later tonight` as `9 PM`.
+  - Treat `end of day`, `EOD`, `close of business` and `COB` as `5 PM`, never the `8 AM` default:
+    - With a day (e.g. `by end of day Tuesday` or `EOD tomorrow`), use `5 PM` on that day.
+    - With no day, or with `today`, use `5 PM` on the `BASE DATE`. If the `BASE DATE` is already at or past `5 PM`, use `3 hours` after the `BASE DATE` instead.
 - For non-specific measures of time (e.g. `few hours`) compute the date and time components using the following rules:
   - Treat `few minutes` as `5 minutes` after the `BASE DATE`.
   - Treat `few hours` as `3 hours` after the `BASE DATE`.
@@ -61,6 +64,7 @@ You must compute date and time components relative to the `BASE DATE` when the `
   - Treat `few weeks` as `3 weeks` after the `BASE DATE`.
 - For non-specific references to future time (e.g. `next week`) compute the date and time components using the following rules:
   - Treat `today` and `later today` as `3 hours` after the `BASE DATE`.
+  - Treat `asap` and `as soon as possible` the same as `today`: `3 hours` after the `BASE DATE`.
   - Treat `tomorrow` as `8 AM` on the next day after the `BASE DATE`.
   - Treat `day after tomorrow` as `2 days` after the `BASE DATE`.
   - Treat `this week`, `end of week`, `end of this week`, `by end of the week` and `EOW` as follows, when the phrase names no day or time:

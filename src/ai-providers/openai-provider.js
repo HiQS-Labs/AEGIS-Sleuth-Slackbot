@@ -106,7 +106,7 @@ class OpenAIProvider {
    * @param {string} ArgSystemInstructions
    * @param {ResponseSchema} ArgJsonSchemaObject
    * @param {string} ArgModelName
-   * @param {{ signal?: AbortSignal, timeout?: number, maxRetries?: number }} [ArgRequestOptions] Optional request deadline.
+   * @param {{ signal?: AbortSignal, timeout?: number, maxRetries?: number, maxOutputTokens?: number }} [ArgRequestOptions] Optional request deadline and reply limit.
    * @returns {Promise<object>}
    */
   async ProcessMessageWithJsonResponseAsync(ArgMessageText, ArgSystemInstructions, ArgJsonSchemaObject, ArgModelName, ArgRequestOptions = undefined) {
@@ -118,7 +118,7 @@ class OpenAIProvider {
         { role: 'user', content: ArgMessageText },
       ],
       temperature: ModelConfig.temperature,
-      max_completion_tokens: ModelConfig.max_completion_tokens,
+      max_completion_tokens: ArgRequestOptions?.maxOutputTokens ?? ModelConfig.max_completion_tokens,
       frequency_penalty: ModelConfig.frequency_penalty,
       presence_penalty: ModelConfig.presence_penalty,
       response_format: {

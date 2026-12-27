@@ -30,7 +30,7 @@
       },
       "rationale": {
         "type": "string",
-        "description": "step-by-step details of how you produced your output."
+        "description": "one short sentence naming the date rule that was applied."
       }
     },
     "required": [

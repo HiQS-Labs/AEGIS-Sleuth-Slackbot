@@ -46,7 +46,7 @@ Summary: 0 items | Tally: 🟢 0 · 🟡 0 · ⏸️ 0 · ⛔ 0 · ✅ 0 · 🔮
 
 ## In progress
 
-Summary: 23 items | Tally: 🟢 0 · 🟡 0 · ⏸️ 0 · ⛔ 0 · ✅ 0 · 🔮 0 · 🔲 0
+Summary: 24 items | Tally: 🟢 0 · 🟡 0 · ⏸️ 0 · ⛔ 0 · ✅ 0 · 🔮 0 · 🔲 0
 
 | Item | Status | Links |
 | --- | --- | --- |
@@ -72,6 +72,7 @@ Summary: 23 items | Tally: 🟢 0 · 🟡 0 · ⏸️ 0 · ⛔ 0 · ✅ 0 · �
 | GH-318 · Preserve useful grounded reminder titles | — | [plan](PROJECT/2-WORKING/GH-318-TITLE-GROUNDING.md) |
 | GH-328 · Keep the client name outside the hyperlinked reminder title | — | [plan](PROJECT/2-WORKING/GH-328-CLIENT-PREFIX-OUTSIDE-LINK.md) · [#328](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/328) |
 | GH-331 · GitHub auto-complete crashes every cycle (circular require) | — | [plan](PROJECT/2-WORKING/GH-331-GITHUB-AUTOCOMPLETE-CRASH.md) · [#331](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/331) |
+| GH-345 · Thread task lists: keep stated deadlines, leave out finished tasks | — | [GH-345-THREAD-DEADLINE-FINISHED.md](PROJECT/2-WORKING/GH-345-THREAD-DEADLINE-FINISHED.md) · [#345](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/345) |
 | GH-332 · Skill: review and retire reminders whose GitHub issues are closed | — | [plan](PROJECT/2-WORKING/GH-331-GITHUB-AUTOCOMPLETE-CRASH.md) · [#332](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/332) |
 
 ## Completed

@@ -15,7 +15,7 @@ const USAGE = `usage: bulk-edit-reminders.mjs [backup] [--complete id,...] [--ca
        [--retitle id="Title"] [--force-title] [--reschedule id=ISO-date] [--reassign id=U1,U2]
        [--set-links id='["https://github.com/owner/repo/issues/1"]']
        [--create '{"title":…,"dueDate":…,"channelId":…,"assigneeIds":[…]}'] [--reason "text"]
-       [--workspace name] [--env prod|dev] [--env-file path] [--backup-dir dir] [--replay request.json] [--tunnel] [--dry-run]
+       [--workspace name] [--env prod|dev] [--env-file path] [--backup-dir dir] [--replay request.json] [--expect file.json] [--tunnel] [--dry-run]
 
 Invoke as node -- <script> to keep Node from consuming CLI --env-file.
 IDs may be full ReminderIDs or unique prefixes of at least 8 characters.
@@ -55,6 +55,7 @@ function ParseArgs(ArgV) {
         break;
       }
       case '--replay': Options.replay = Next(); break;
+      case '--expect': Options.expect = Next(); break;
       case '--reassign': {
         const [id, ids] = SplitPair(Flag, Next());
         Options.edits.push({ id, action: 'reassign', fields: { assigneeIds: ids.split(',').map(Item => Item.trim()).filter(Boolean) } });
@@ -260,6 +261,19 @@ async function MainAsync() {
   console.log(`backup: ${Records.length} records → ${BackupPath}`);
   if(Options.backupOnly) return 0;
 
+  // the caller decided on an earlier read: stop if any record it relied on has changed or gone. Checked
+  // on the read right before the POST, so an edit made after a dry run is caught too.
+  const reviewed = Options.expect ? JSON.parse(fs.readFileSync(Options.expect, 'utf8')) : null;
+  if(Options.expect) {
+    if(!Array.isArray(reviewed) || !reviewed.length || Config.Principal || Replay)
+      throw new Error('--expect requires an operator review snapshot and a new request');
+    const stale = reviewed.filter(ArgExpected => {
+      const current = Records.find(ArgRecord => ArgRecord.ReminderID === ArgExpected.ReminderID);
+      return !current || Object.keys(ArgExpected).some(ArgField => JSON.stringify(current[ArgField] ?? null) !== JSON.stringify(ArgExpected[ArgField] ?? null));
+    });
+    if(stale.length) throw new Error(`changed or gone since the review: ${stale.map(ArgItem => ArgItem.ReminderID.slice(0, 8)).join(', ')}; nothing was sent`);
+  }
+
   // 2. resolve against the backup and show what will change.
   const Resolved = Replay ? [] : ResolveIds(Requested, Records);
   if(Replay) for(const Item of Replay.Body.actions)
@@ -298,7 +312,7 @@ async function MainAsync() {
   // persist the exact principal request before dispatch; explicit replay never refreshes versions or keys.
   const Key = Config.Principal ? (Replay?.Key ?? randomUUID()) : undefined;
   const ReceiptPath = Config.Principal ? (Options.replay ?? `${BackupPath}.request.json`) : null;
-  const Receipt = Replay ?? { BaseUrl: Config.BaseUrl, Workspace: Config.Workspace, PrincipalId: Config.PrincipalId, Key, Body: { actions: Actions } };
+  const Receipt = Replay ?? { BaseUrl: Config.BaseUrl, Workspace: Config.Workspace, PrincipalId: Config.PrincipalId, Key, Body: reviewed ? { reviewedActions: Actions, expected: reviewed } : { actions: Actions } };
   if(ReceiptPath && !Replay) fs.writeFileSync(ReceiptPath, JSON.stringify(Receipt, null, 2), { mode: 0o600, flag: 'wx' });
   if(ReceiptPath) console.log(`prepared request: ${ReceiptPath} (${Actions[0].action === 'create' ? 'create requires manual reconciliation; replay is refused' : 'use --replay for an exact retry'})`);
   const Result = await CallApiAsync(Config, `/workspace/${encodeURIComponent(Config.Workspace)}/reminders/bulk`, Receipt.Body, Key);

@@ -14,7 +14,7 @@ const Corpus = require(path.join(__dirname, '..', 'data', 'static', 'ai', 'remin
 /** Spec shaped like ReminderAnalysisDecisionSpec, minus prompt assets the stub never reads. */
 const StubSpec = Object.freeze({
   Name: 'reminder-analysis', InstructionsFile: 'reminders-instructions.md', SchemaFile: 'reminders-schema.json',
-  RequiredFields: [], PromptVersion: 'reminders-v1', SchemaVersion: 'reminders-schema-v1',
+  RequiredFields: [], PromptVersion: 'reminders-v2', SchemaVersion: 'reminders-schema-v2',
 });
 
 describe('reminder judgement corpus (GH-149)', () => {

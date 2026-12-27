@@ -33,6 +33,31 @@
   **Technical:** <the detailed engineering notes, as before>
 -->
 
+## 1.4.359 - 2026-12-27
+I show who owns each task and when it was due before you confirm a thread. I skip tasks that need an owner or a new date and ask you to rescan if the thread changes. When you agree to tell someone about a change, I keep the month it takes effect separate from when you need to tell them.
+
+**Technical:** GH-345 wires the workspace pipeline into thread mentions. The extraction schema identifies timing evidence separately from the request. Confirmation uses the reviewed title, owner and instant through the existing scheduling gateway. The optional ConfirmedTask identity distinguishes separate tasks on one source message. Reviewed operator cleanup checks the live snapshot at the bulk writer. Existing records and ordinary bulk requests retain their format. Thread extraction checks each deliverable separately and clears timing on a blank resolution. Ordinary reply analysis asks for distinct actions and the effective period of a change. The direct-request fallback reads only the live reply so an earlier request cannot supply a false trigger. Thread prompt v5 groups progress and implementation details for one deliverable. The title selector restores a matching proposal’s effective month before exact duplicate removal. The replay checks stored records and task bullets separately. A status-only preview can recover the named update from a cited question and the owner’s outstanding reply. Confirmation uses that same title. A named time zone or explicit UTC offset on a thread deadline gets converted once, including across daylight saving changes.
+
+## 1.4.358 - 2026-12-26
+I now understand "asap" and "end of day" as due dates. "Asap" gets a reminder about three hours later, and "end of day Tuesday" means Tuesday at 5 PM, not Tuesday morning. If it's already past 5 PM when you say "end of day", I'll remind you about three hours later.
+
+**Technical:** GH-340: `date-extraction-instructions.md` had no rule for `asap`, so some models returned no date, and `end of day` fell through to the `8 AM` default. `asap` and `as soon as possible` now follow the `today` rule (3 hours after the base date). `end of day`, `EOD`, `close of business` and `COB` resolve to `5 PM` on the named day, or on the base date when no day is named, with the 3-hour rule once `5 PM` has passed. `end of week` and `EOW` are unchanged. The check that decides whether a message is worth reading now treats `as soon as possible` as `asap`, with the same guard against wishes and hypotheticals. Tests cover the new wording and both sides of that check.
+
+## 1.4.357 - 2026-12-26
+When you ask me to pull the tasks out of a thread, I now give each one to the person who was asked to do it. Before, I could hand a request back to whoever made it. If a thread doesn't say who should do something, I'll show it as unassigned instead of guessing.
+
+**Technical:** GH-340: `multi-task-extraction-instructions.md` resolved the assignee to "the user from the source message", so models that follow instructions closely assigned requests to their author. The rule now names the person asked, keeps the author only for their own commitments, and returns null when neither is clear. The prompt version moves to `multi-task-v2`; the participant guard in `ExtractMultiTaskCandidatesAsync` is unchanged.
+
+## 1.4.356 - 2026-12-26
+I can now read a long thread through to the end instead of giving up partway, and I can work out due dates when your workspace runs me on Claude Haiku 5.5. Until now that model turned down every due-date request, so a message with a date got no reminder.
+
+**Technical:** `date-extraction-schema.json` described `rationale` as "step-by-step details of how you produced your output", which Claude Haiku 5.5 refuses (`stop_reason: refusal`, category `reasoning_extraction`); it now asks for one short sentence naming the date rule. `ExtractMultiTaskCandidatesAsync` passes a new `maxOutputTokens` request option (16,000) that the Anthropic and OpenAI providers use in place of their 4,096 and 2,048 defaults; every other call keeps those defaults, and the Gemini provider still sets no limit. New tests cover the limit reaching each provider, the defaults staying put, and no AI schema asking for step-by-step reasoning.
+
+## 1.4.355 - 2026-12-26
+Your team can now have my open reminders checked against the Slack messages they came from. The review suggests clearer wording and points out reminders that look finished, and nothing changes until someone approves it.
+
+**Technical:** New `skills/refine-reminders`. `refine-reminders.mjs prepare` splits a `bulk-edit-reminders` backup into private review packets with each reminder's source thread (`read-slack`) and any link states from `retire-closed-issue-reminders`; four read-only reviewers (`reminder-reviewer.md`, `claude-haiku-5-5`, `Read` tool only) propose keep, retitle, complete, cancel or unsure; `plan` rejects a close without an exact quote from a message after the request or a closed or merged link, mutual duplicates, a duplicate whose owners are not all on the reminder that stays, a title that fails `reminder-title-contract.js` or `task-grounding.js`, and any retitle of a multi-task reminder (it would delete the other tasks); `submit` dry-runs named rows through `bulk-edit-reminders` and sends them only with `--apply`, stopping if the wording, owners or GitHub links of a reminder it relied on changed since the review (`bulk-edit-reminders --expect`, checked on the read right before the send). No new write path and no server change. `skills/read-slack/read-slack.sh`: the temp-file template now ends in its Xs, because macOS `mktemp` took the old name literally and parallel reads collided. Rollback: delete the skill folder.
+
 ## 1.4.354 - 2026-11-20
 I'm completing reminders on my own again once every GitHub issue or PR they link is closed. That check had been failing every half hour since November 7. There's also a new skill for reviewing and retiring the reminders I leave alone, such as ones that link both closed and open issues.
 
