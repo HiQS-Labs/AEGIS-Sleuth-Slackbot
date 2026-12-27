@@ -102,6 +102,31 @@ What would reject an unfixed prompt: it fails step 1 (74 and 80 finished items, 
 
 At most two wording attempts on steps 1 and 2. If the second fails, stop and report.
 
+### Amendment, 2026-12-26: independent labels
+
+Both wording attempts are used. Results with the author's labels (limits in brackets):
+
+| | Haiku, attempt 1 | Haiku, attempt 2 | Sonnet 5, attempt 1 | Sonnet 5, attempt 2 |
+|---|---|---|---|---|
+| Finished items (37 / 40) | 11 | 14 | 6 | 8 |
+| Open tasks found (31 of 32, none missed twice) | 29, one missed twice | 32 | 32 | 31 |
+| Stated deadline kept (17 of 18) | 16 | 17 | 15 | **11** |
+| Undated left undated (12 of 12) | 12 | 12 | 12 | **9** |
+| Invented deadlines (0) | 0 | 0 | 0 | 0 |
+| No-owner share (before: 24% / 14%) | 24% | 23% | **23%** | **24%** |
+| Invented threads (42 of 44) | 44 | 44 | 43 | 43 |
+
+Attempt 2 passes for Haiku 5.5 and fails for Sonnet 5 on the bold rows. Reading the failures shows that some labels are open to dispute. One task labelled undated has "please do this asap" earlier in its thread, one dated task was later answered with "we will later", and one "asap" review was at least partly done. The author wrote those labels and has now seen the results, so the author must not correct them.
+
+Rule, committed before any new label exists:
+
+1. Two annotators (Codex and Gemini) get the anonymised threads and the 16 task descriptions. They do not see model output, the author's labels or this section. For every task they say open, finished or unclear, and give its latest deadline in the thread's words or "none".
+2. A task counts as open, or a deadline as stated or absent, only where both agree. Anything else is not scored. All 16 tasks are relabelled, not only the disputed ones. Finished-message labels do not change.
+3. The baseline and attempt 2 are scored again on those labels. No model is run again and the wording does not change. Attempt 1 is not a fallback.
+4. Attempt 2 passes if, for each model, at most 1 open chance is missed and none twice, at most 1 stated-deadline chance is lost, at most 1 undated chance gains a deadline, and nothing is invented.
+5. The no-owner share is reported but no longer decides. Removing finished items removes mostly owned items, so the share rises while the count falls (44 to 19, and 27 to 18). The count must not rise.
+6. If attempt 2 still fails, stop and report. The fresh-thread check is unchanged and still has to pass on its own.
+
 ## Non-goals
 
 - Which model production uses.
