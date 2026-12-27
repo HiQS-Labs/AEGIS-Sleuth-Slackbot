@@ -33,6 +33,11 @@
   **Technical:** <the detailed engineering notes, as before>
 -->
 
+## 1.4.355 - 2026-12-26
+Your team can now have my open reminders checked against the Slack messages they came from. The review suggests clearer wording and points out reminders that look finished, and nothing changes until someone approves it.
+
+**Technical:** New `skills/refine-reminders`. `refine-reminders.mjs prepare` splits a `bulk-edit-reminders` backup into private review packets with each reminder's source thread (`read-slack`) and any link states from `retire-closed-issue-reminders`; four read-only reviewers (`reminder-reviewer.md`, `claude-haiku-5-5`, `Read` tool only) propose keep, retitle, complete, cancel or unsure; `plan` rejects a close without an exact quote from a message after the request or a closed or merged link, mutual duplicates, a duplicate whose owners are not all on the reminder that stays, a title that fails `reminder-title-contract.js` or `task-grounding.js`, and any retitle of a multi-task reminder (it would delete the other tasks); `submit` dry-runs named rows through `bulk-edit-reminders` and sends them only with `--apply`, stopping if the wording, owners or GitHub links of a reminder it relied on changed since the review (`bulk-edit-reminders --expect`, checked on the read right before the send). No new write path and no server change. `skills/read-slack/read-slack.sh`: the temp-file template now ends in its Xs, because macOS `mktemp` took the old name literally and parallel reads collided. Rollback: delete the skill folder.
+
 ## 1.4.354 - 2026-11-20
 I'm completing reminders on my own again once every GitHub issue or PR they link is closed. That check had been failing every half hour since November 7. There's also a new skill for reviewing and retiring the reminders I leave alone, such as ones that link both closed and open issues.
 

@@ -105,6 +105,7 @@ node -- skills/bulk-edit-reminders/bulk-edit-reminders.mjs backup --workspace ne
 | `--env prod\|dev` | Which secrets file to read (default `prod`). `--env-file path` overrides it. |
 | `--backup-dir dir` | Default `~/secrets/sleuth/backups`. |
 | `--tunnel` | Open (and afterwards close) the SSH tunnel for `--env`. |
+| `--expect file.json` | Array of records (`ReminderID` plus any fields). Stops, sending nothing, if one of them is gone or differs in the fresh backup. Used by `refine-reminders`. |
 | `--dry-run` | Back up and resolve only; send nothing. |
 
 To find IDs, use `skills/talk-to-reminders` (mirror) or the backup file the dry run writes.
