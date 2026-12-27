@@ -97,3 +97,10 @@ With the previously accepted source interpretation unchanged, Sonnet was compare
 | Gemini | 19 → 2 | 8 → 4 | 6 → 0 | 18 → 19 |
 
 Eight unanimous wins, one unanimous loss and three neutral decisions. The fresh comparison passed the stated win, finished-work and missed-work rules. Owner errors were mixed. The counts describe this sample only. The prior 16 cases remain excluded. No threshold change, promotion or production model change.
+
+
+### Review disposition at `e2e5136`
+
+The reviewer identified a stale-month risk when the reply corrects the proposal or says it was cancelled. The two new `qualified reply` controls both reproduced the stale month on `0731615`. The repair now requires the complete reply to be simple assent with at most a short scheduling phrase. Both controls passed along with the six related integration cases. Build, 3,149 Jest tests (4 skipped), 116 Node tests, seven validators, 23 deterministic replays and a new 12/12 ordinary model replay passed. The thread prompt, schema and pipeline hashes remained unchanged. No fresh comparison data was used for tuning. The independent code reviewer requested changes on the previous revision. The last fix has local verification only.
+
+**Qualification remains on hold for both models independently.** The proposal shows the title and confirmation passes that title to scheduling. A reference to the right source messages cannot supply an action absent from the visible title. Count the repeated T08 misses against Sonnet, 28/30, below the 29/30 minimum. Earlier source-based results and the fresh blind result are separate evidence. Haiku also misses an undated task and loses an owner. A broader blind owner regression is uncertain. Gemini's increase came from one thread while Codex found no thread with a higher owner error count. No model selection, merge or deployment.

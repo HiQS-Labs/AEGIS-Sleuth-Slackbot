@@ -21,7 +21,7 @@ related: [340, 342, 344]
 
 | What was just completed | What's next |
 |---|---|
-| Both targeted cases passed. Sonnet passed the new blind comparison. | [Current evidence](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#independent-model-assessment) records an unresolved fixed title score. Hold Haiku separately. |
+| Both targeted cases passed. Sonnet passed the new blind comparison. | [Current evidence](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#independent-model-assessment) records a repeated title miss on the fixed sample. Each model is on hold for its own results. |
 
 ## Issue
 
@@ -254,5 +254,12 @@ Sonnet 5.5 can qualify independently for thread extraction. Keep its existing fi
 - [x] Verify the two targeted examples and independent bullet and record counts. The ordinary replay passed 12/12.
 - [x] Assess each test model independently. The earlier Haiku deadline defect did not recur. Haiku still missed undated work and an owner.
 - [x] Complete the frozen Sonnet comparison on 12 previously unused threads with two blinded reviewers. Both found fewer missed open tasks and fewer finished tasks. Do not reuse these cases as unseen.
-- [ ] Resolve the repeated T08 title discrepancy before claiming unqualified acceptance. The same output received different judgments. Keep the existing 29/30 criterion. See the [record](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#independent-model-assessment).
+- [x] Resolve the repeated T08 scoring discrepancy. Grade the title shown to the user. Both runs omit the action. Sonnet gets 28/30 against the unchanged 29/30 minimum. See the [record](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#independent-model-assessment).
 - [ ] Final batch approval, integration and release stay separate. The operator has not authorized a merge, deployment or switch of workspace model.
+
+
+### Advance terminal checkpoint after the amendment
+
+The two operator-requested changes and the independent model assessment are complete. Release qualification remains blocked. The prior repair budget for missed work is exhausted. No timer or pending child run remains. The fresh 12 cases are spent. No workspace setting changed.
+
+The implementation review requested a guard for replies that correct or cancel a proposal. Both negative cases failed before the fix and passed on `e2e5136`. The same code passed all 12 ordinary replays. Independent approval of this last delta remains outstanding. Preserve this checkout for the local-only commits. To resume the broader campaign, address the missing action in status-only titles without borrowing an unrelated action, then require the original fixed checks and an unused blind sample. A separate Haiku adoption decision still requires its undated and ownership checks.
