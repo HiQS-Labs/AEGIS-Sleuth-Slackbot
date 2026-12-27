@@ -90,6 +90,20 @@ describe('RemindersAIPipeline', () => {
       expect(Result.reminders[0].scheduling_trigger).toBe('this morning');
     });
 
+    it('uses only the live reply for direct asks after a model ignore', async () => {
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
+        recommendation: 'ignore', rationale: 'no task', reminders: []
+      });
+      const Earlier = 'Please publish the report today.';
+      const LiveText = 'Please send the invoice tomorrow.';
+      const Result = await Pipeline.AnalyzeMessageForRemindersAsync(Earlier + '\n' + LiveText, { LiveText });
+      expect(Result.reminders).toEqual([expect.objectContaining({
+        reminder_message: LiveText, actionable_language: LiveText, scheduling_trigger: 'tomorrow'
+      })]);
+      const Reply = await Pipeline.AnalyzeMessageForRemindersAsync(Earlier + '\nThanks', { LiveText: 'Thanks' });
+      expect(Reply.reminders).toEqual([]);
+    });
+
     it('should not override the model ignore when the message uses bare "not" as negation', async () => {
       MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
         recommendation: 'ignore',

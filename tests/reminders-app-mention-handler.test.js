@@ -1465,6 +1465,17 @@ describe('RemindersAppMentionHandler', () => {
       expect(Call[11].Due).toEqual(Due);
     });
 
+    test.each(['rescan', 'confirm'])('failed thread read during %s invalidates the previous list', async ArgStage => {
+      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...Ready }] });
+      await Extract();
+      jest.spyOn(SlackApp, 'GetConversationMessagesAsync').mockRejectedValueOnce(new Error('unavailable'));
+      if(ArgStage === 'rescan') await Extract();
+      else await Confirm();
+      expect(SlackApp.SentMessages.at(-1)?.text).toMatch(/rescan/i);
+      await Confirm();
+      expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
+    });
+
     test.each(['empty', 'failure', 'not posted', 'edited', 'expired'])('%s blocks stale confirmation', async ArgCase => {
       const Due = new Date('2099-05-15T12:00:00Z');
       AIPipeline.ExtractDateWithGptAsync.mockResolvedValue({ success: true, date: Due });

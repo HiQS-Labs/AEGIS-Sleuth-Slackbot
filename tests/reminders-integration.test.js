@@ -154,7 +154,12 @@ describe('RemindersModule integration via MockSlackApp', () => {
     await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
   });
 
-  test.each([false, true])('a real thread mention saves each task once and respects cancellation during dedup (%s)', async ArgCancel => {
+  test.each(['shared date', 'distinct dates', 'undated', 'partial failure', 'cancel'])('a real thread mention saves each task once (%s)', async ArgCase => {
+    const Shared = ArgCase === 'shared date';
+    const Undated = ArgCase === 'undated';
+    const Partial = ArgCase === 'partial failure';
+    let FailNextRead = false;
+    let Retried = false;
     const Changes = [];
     const WorkspaceInfo = MakeWorkspaceInfo('task_proposal');
     await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
@@ -166,15 +171,17 @@ describe('RemindersModule integration via MockSlackApp', () => {
       if(ArgSchema.name === 'multi_task_extraction') return {
         candidates: Tasks.map((title, Index) => ({
           title, taskIndex: Index + 1, sourceMessageNumbers: [1], sourceTs: ['bogus'], assigneeID: Owners[Index],
-          deadline: 'June 1 2099', deadlineMessageNumber: 2, deadlineResolution: 'explicit', confidence: 'high',
+          deadline: Shared || Index === 0 ? 'June 1 2099' : Undated ? null : 'June 2 2099',
+          deadlineMessageNumber: Index && Undated ? null : 2, deadlineResolution: Index && Undated ? 'blank' : 'explicit', confidence: 'high',
           flag: null, duplicateOpenReminderID: null,
         })), rationale: 'two independent tasks'
       };
       if(ArgInput.includes('BASE DATE:')) return {
-        year: 2099, month: 6, day: 1, hour: 8, minute: 0, second: 0, rationale: 'June 1'
+        year: 2099, month: 6, day: ArgInput.includes('June 2 2099') ? 2 : 1, hour: 8, minute: 0, second: 0, rationale: 'explicit'
       };
       if(ArgInput.includes('existing_reminders')) {
-        if(ArgCancel) Changes.push({ user: Request.user, ts: '4102444800.000002', text: 'Cancel the inventory check' });
+        if(Partial && !Retried) FailNextRead = true;
+        if(ArgCase === 'cancel') Changes.push({ user: Request.user, ts: '4102444800.000002', text: 'Cancel the inventory check' });
         return { recommendation: 'schedule', rationale: 'distinct' };
       }
       throw new Error('unexpected second analysis');
@@ -185,34 +192,55 @@ describe('RemindersModule integration via MockSlackApp', () => {
     const SlackApp = new MockSlackApp({ WorkspaceInfo, ChannelIdsByName: { 'test-reminders': 'C_REMINDERS' },
       ThreadMessagesById: { [`C_GENERAL:${Root}`]: [
         { user: Request.user, ts: Root, text: '<@U12345678> Send invoice, <@U99999999> Check inventory' },
-        { user: Request.user, ts: '1800000100.123456', text: 'Both due June 1 2099' }
+        { user: Request.user, ts: '1800000100.123456', text: Shared ? 'Both due June 1 2099' : Undated ? 'Invoice due June 1 2099' : 'Invoice due June 1 2099, inventory due June 2 2099' }
       ] } });
     const ReadAsync = SlackApp.GetConversationMessagesAsync.bind(SlackApp);
-    SlackApp.GetConversationMessagesAsync = async (...ArgArgs) => [...await ReadAsync(...ArgArgs), ...Changes];
+    SlackApp.GetConversationMessagesAsync = async (...ArgArgs) => {
+      if(FailNextRead) {
+        FailNextRead = false;
+        throw new Error('thread unavailable during dedup');
+      }
+      return [...await ReadAsync(...ArgArgs), ...Changes];
+    };
     const Reminders = new RemindersModule(SlackApp);
     await Reminders.StartAsync(EmptyWorkspaceStats);
     try {
       const Mention = (ArgText, ArgTs) => SlackApp.SimulateAppMentionAsync({ ...Request, ts: ArgTs, text: `${SlackApp.AppMentionString} ${ArgText}` });
       await Mention('find tasks in this thread', '1800000200.123456');
-      expect(SlackApp.SentMessages.at(-1)?.text).toContain('Due Jun 1, 2099');
+      const Preview = SlackApp.SentMessages.at(-1)?.text;
+      expect(Preview).toMatch(/Send invoice\n.*<@U12345678>.*Due Jun 1, 2099/);
+      expect(Preview).toMatch(Shared ? /Check inventory\n.*<@U99999999>.*Due Jun 1, 2099/
+        : Undated ? /Check inventory\n.*<@U99999999>.*No deadline.*Needs date/
+        : /Check inventory\n.*<@U99999999>.*Due Jun 2, 2099/);
       expect(Reminders.GetAllReminders()).toHaveLength(0);
       await Mention('confirm', '4102444800.000001');
-      if(ArgCancel) {
+      if(Undated || Partial || ArgCase === 'cancel') {
         expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 1 reminder');
         expect(Reminders.GetAllReminders().map(ArgR => ArgR.AssigneeID)).toEqual([Owners[0]]);
-        return;
-      }
-      expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 2 reminders');
+        if(ArgCase === 'cancel') return;
+        if(Undated) expect(SlackApp.SentMessages.at(-1)?.text).toContain('#2 Needs date');
+      } else expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 2 reminders');
+      const FirstID = Reminders.GetAllReminders()[0].ReminderID;
+      Retried = true;
       await Mention('find tasks in this thread', '4102444800.000002');
       await Mention('confirm', '4102444800.000003');
       const Records = JSON.parse(await fs.readFile(GetReminderRuntimePaths(WorkspaceInfo.WORKSPACE_NAME).remindersFilePath, 'utf8'));
-      expect(Records).toHaveLength(2);
-      for(const [Index, Title] of Tasks.entries()) {
+      expect(SlackApp.SentMessages.at(-1)?.text).toContain(Partial ? 'Created 1 reminder' : 'Created 0 reminders');
+      expect(Records).toHaveLength(Undated ? 1 : 2);
+      expect(Records.find(ArgR => ArgR.AssigneeID === Owners[0]).ReminderID).toBe(FirstID);
+      for(const [Index, Title] of Tasks.slice(0, Records.length).entries()) {
         const Record = Records.find(ArgR => ArgR.AssigneeID === Owners[Index]);
-        expect(Record).toMatchObject({ OriginalMessageID: Root, ShouldPostOn: '2099-06-01T15:00:00.000Z' });
+        expect(Record).toMatchObject({ OriginalMessageID: Root, ShouldPostOn: `2099-06-0${Shared ? 1 : Index + 1}T15:00:00.000Z` });
         expect(Record.ReminderMessageText).toContain(Title);
-        expect(await BuildCompactTextForReminder(SlackApp, Reminders.GetAllReminders().find(ArgR => ArgR.ReminderID === Record.ReminderID), 'A')).toContain(Title);
-        expect(SlackApp.SentMessages.some(ArgMsg => ArgMsg.metadata && ArgMsg.text.includes(Title))).toBe(true);
+        const Saved = Reminders.GetAllReminders().find(ArgR => ArgR.ReminderID === Record.ReminderID);
+        const Compact = await BuildCompactTextForReminder(SlackApp, Saved, 'A');
+        const Feedback = SlackApp.SentMessages.filter(ArgMsg => ArgMsg.metadata && ArgMsg.text.includes(Title));
+        expect(Feedback).toHaveLength(1);
+        for(const Text of [Compact, Feedback[0].text]) {
+          expect(Text).toContain(Title);
+          expect(Text).toContain(`<@${Owners[Index]}>`);
+          expect(Text).toContain(`<!date^${Date.parse(Record.ShouldPostOn) / 1000}^`);
+        }
       }
     } finally {
       await Reminders.StopAsync();

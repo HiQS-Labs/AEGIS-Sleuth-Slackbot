@@ -56,7 +56,7 @@ const MultiTaskExtractionDecisionSpec = Object.freeze({
   RequiredFields: [],
   // this path has always used the complex model — the reason AiDecisionSpec grew ModelName.
   ModelName: null, // set per-call in ExtractMultiTaskCandidatesAsync (see WithComplexModel below)
-  PromptVersion: 'multi-task-v3',
+  PromptVersion: 'multi-task-v4',
   SchemaVersion: 'multi-task-schema-v2',
   /**
    * @param {any} ArgResponse
@@ -147,8 +147,8 @@ const ReminderAnalysisDecisionSpec = Object.freeze({
   SchemaFile: 'reminders-schema.json',
   RequiredFields: [],
   Validate: ValidateReminderAnalysis,
-  PromptVersion: 'reminders-v1',
-  SchemaVersion: 'reminders-schema-v1',
+  PromptVersion: 'reminders-v2',
+  SchemaVersion: 'reminders-schema-v2',
   /**
    * Facts a human needs to explain why this message rendered the reminder it did. These are the
    * GH-337 Phase 4 routing facts, which until now existed only in a server log line.
@@ -1251,6 +1251,11 @@ class RemindersAIPipeline {
       const Sources = Candidate.sourceMessageNumbers || [];
       Candidate.sourceTs = Sources.every(ArgN => Number.isInteger(ArgN) && ArgThreadMessages[ArgN - 1])
         ? Sources.map(ArgN => ArgThreadMessages[ArgN - 1].ts) : [];
+      // a blank resolution withdraws timing even when the response repeats the old phrase.
+      if(Candidate.deadlineResolution === 'blank') {
+        Candidate.deadline = null;
+        Candidate.deadlineMessageNumber = null;
+      }
       const Evidence = ArgThreadMessages[(Candidate.deadlineMessageNumber ?? 0) - 1];
       const Quoted = Candidate.deadlineResolution === 'explicit' && Candidate.deadline?.trim()
         && Evidence && new RegExp('(?<![\\p{L}\\p{N}])' + Candidate.deadline.trim().replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')

@@ -68,8 +68,8 @@ describe('GH-44 Phase 3 — reminder analysis emits decision-corpus records', ()
       decision: 'reminder-analysis',
       outcome: DecisionOutcome.Ok,
       mode: 'shadow',
-      promptVersion: 'reminders-v1',
-      schemaVersion: 'reminders-schema-v1',
+      promptVersion: 'reminders-v2',
+      schemaVersion: 'reminders-schema-v2',
       workspace: 'ws1',
     });
 
@@ -165,13 +165,20 @@ describe('GH-44 Phase 4 — thread multi-task extraction through the chokepoint'
     expect(Rows[0]).toMatchObject({
       decision: 'multi-task-extraction',
       outcome: DecisionOutcome.Ok,
-      promptVersion: 'multi-task-v3',
+      promptVersion: 'multi-task-v4',
       schemaVersion: 'multi-task-schema-v2',
       modelName: 'complex-model-x',
     });
     expect(Rows[0].debugFacts).toEqual({
       candidateCount: 2, highConfidence: 1, lowConfidence: 1, flagged: 1, duplicatesOfOpenReminders: 1,
     });
+  });
+
+  test('a withdrawn deadline cannot survive a blank resolution', async () => {
+    const Task = { ...ThreadResponse.candidates[0], deadlineMessageNumber: 2, deadlineResolution: 'blank' };
+    const Pipeline = MakePipeline(MakeWorkspaceAI({ candidates: [Task], rationale: 'deferred' }));
+    const Result = await Pipeline.ExtractMultiTaskCandidatesAsync(Thread, null, [], []);
+    expect(Result.candidates[0]).toMatchObject({ deadline: null, deadlineMessageNumber: null, deadlineTs: null });
   });
 
   test('a partial day cannot supply the deadline of a proposed task', async () => {
