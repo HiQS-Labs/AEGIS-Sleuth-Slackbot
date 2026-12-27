@@ -3701,6 +3701,34 @@ describe('RemindersModule integration via MockSlackApp', () => {
       }
     });
 
+    test.each([true, false])('keeps one notification per topic and only its own effective month (%s)', async ArgSameTopic => {
+      const Titles = ['Notify about the vendor service plan downgrade',
+        ArgSameTopic ? 'Tell them about the vendor service plan downgrade' : 'Tell them about the contract renewal'];
+      const R = await RunRepairCaseAsync('recipient_topics', null, {
+        Text: "Yes I'll tell them by tomorrow.",
+        Thread: [
+          { user: 'U_OTHER', text: 'The contract renewal is still pending.' },
+          { user: 'U_OTHER', text: 'We should downgrade the vendor service plan for April.' },
+          { user: 'U_OTHER', text: 'Should we tell them?' },
+        ],
+        Reminders: Titles.map(Title => ({
+          actionable_language: "I'll tell them", scheduling_trigger: 'by tomorrow',
+          reminder_message: Title, context: '', owner: 'speaker', owner_mentions: [], object_ref: '', subtasks: [],
+        })),
+      });
+      expect(R.RepairCalls).toHaveLength(0);
+      expect(R.Stored).toHaveLength(1);
+      expect(R.DateCalls).toHaveLength(1);
+      expect(R.DateCalls[0]).toContain('by tomorrow');
+      expect(R.DateCalls[0]).not.toContain('April');
+      for(const Text of [R.FeedbackText, R.Stored[0].ReminderMessageText]) {
+        const Bullets = Text.split('\n').filter(Line => Line.startsWith('• '));
+        expect(Bullets).toHaveLength(ArgSameTopic ? 1 : 2);
+        expect(Bullets[0]).toContain('vendor service plan downgrade for April');
+        if(!ArgSameTopic) expect(Bullets[1]).toBe('• Tell them about the contract renewal');
+      }
+    });
+
     test('a recipient commitment without an antecedent cannot accept an invented repair', async () => {
       const R = await RunRepairCaseAsync('recipient_no_context', {
         reminder_message: 'Tell the vendor about the April downgrade', object_ref: 'the vendor',

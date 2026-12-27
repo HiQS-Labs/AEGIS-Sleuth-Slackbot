@@ -2,6 +2,7 @@
 
 const TaskGrounding = require('./task-grounding');
 const TitleContract = require('./reminder-title-contract');
+const { LIVE_MESSAGE_HEADER } = require('./reminder-context-resolution');
 const { IsLongReminderMessage } = require('./reminder-judgement');
 
 /**
@@ -210,7 +211,7 @@ function SelectTaskTextRaw(ArgReminderInfo, ArgNormalizedOriginalText = '', ArgS
   // (GH-243). The verbatim text is not a candidate at all for a long source.
   const LongSource = IsLongReminderMessage(ArgNormalizedOriginalText) || IsLongReminderMessage(ArgAnalyzedSourceText);
 
-  const RawReminderMessage = (Candidate.reminder_message || '').trim();
+  const RawReminderMessage = RepairNotificationTitle((Candidate.reminder_message || '').trim(), ArgAnalyzedSourceText);
   const ActionableLanguage = (Candidate.actionable_language || '').trim();
 
   // THE GROUNDING CONSTRAINT (GH-43 Phase 3). Synthesis is only safe because the title is checked
@@ -395,6 +396,24 @@ function ContextLinesOf(ArgAnalyzedSourceText) {
     .split(/\r?\n/)
     .map((/** @type {string} */ ArgLine) => ArgLine.trim())
     .filter(Boolean);
+}
+
+/**
+ * Restore the effective month of a proposed change without touching the notification trigger.
+ * @param {string} ArgTitle
+ * @param {string} ArgSource
+ */
+function RepairNotificationTitle(ArgTitle, ArgSource) {
+  // ponytail: only normalize a direct reply about one matching topic. Existing exact dedup handles the rest.
+  const Topic = ArgTitle.match(/^(?:tell|inform|notify)(?: them)? about (.+?)[.]?$/i)?.[1];
+  if(!Topic || !ArgSource.includes(LIVE_MESSAGE_HEADER)) return ArgTitle;
+  const [Proposal, Question, Reply] = ContextLinesOf(ArgSource).slice(-3);
+  if(!/^(?:should|shall|can) we (?:tell|inform|notify) them\?$/i.test(Question)
+    || !/^(?:yes[, ]+)?i(?:['’]ll| will) (?:tell|inform|notify) them\b/i.test(Reply)) return ArgTitle;
+
+  const Change = Proposal.match(/^we (?:should|plan to|will) ([^.!?]+) for (January|February|March|April|May|June|July|August|September|October|November|December)\.?$/i);
+  if(!Change || !TitleNamesObjectRef(Topic, Change[1]) || !TitleNamesObjectRef(Change[1], Topic)) return ArgTitle;
+  return `Tell them about ${Topic} for ${Change[2]}`;
 }
 
 /**

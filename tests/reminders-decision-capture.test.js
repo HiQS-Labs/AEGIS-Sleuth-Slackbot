@@ -165,7 +165,7 @@ describe('GH-44 Phase 4 — thread multi-task extraction through the chokepoint'
     expect(Rows[0]).toMatchObject({
       decision: 'multi-task-extraction',
       outcome: DecisionOutcome.Ok,
-      promptVersion: 'multi-task-v4',
+      promptVersion: 'multi-task-v5',
       schemaVersion: 'multi-task-schema-v2',
       modelName: 'complex-model-x',
     });
