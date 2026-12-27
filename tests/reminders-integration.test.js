@@ -3729,6 +3729,24 @@ describe('RemindersModule integration via MockSlackApp', () => {
       }
     });
 
+    test.each([', but the change is now for May instead', ' that the change was cancelled'])(
+      'does not restore the original month after a qualified reply (%s)', async ArgCorrection => {
+        const R = await RunRepairCaseAsync('recipient_revision', null, {
+          Text: "Yes I'll tell them by tomorrow" + ArgCorrection + '.',
+          Thread: [
+            { user: 'U_OTHER', text: 'We should change the renewal for April.' },
+            { user: 'U_OTHER', text: 'Should we tell them?' },
+          ],
+          Reminders: [{
+            actionable_language: "I'll tell them", scheduling_trigger: 'by tomorrow',
+            reminder_message: 'Notify about the renewal change', owner: 'speaker', owner_mentions: [],
+          }],
+        });
+        expect(R.FeedbackText).not.toContain('renewal change for April');
+        expect(R.Stored[0].ReminderMessageText).not.toContain('renewal change for April');
+      },
+    );
+
     test('a recipient commitment without an antecedent cannot accept an invented repair', async () => {
       const R = await RunRepairCaseAsync('recipient_no_context', {
         reminder_message: 'Tell the vendor about the April downgrade', object_ref: 'the vendor',

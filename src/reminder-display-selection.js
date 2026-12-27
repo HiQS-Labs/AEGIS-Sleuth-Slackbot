@@ -406,10 +406,10 @@ function ContextLinesOf(ArgAnalyzedSourceText) {
 function RepairNotificationTitle(ArgTitle, ArgSource) {
   // ponytail: only normalize a direct reply about one matching topic. Existing exact dedup handles the rest.
   const Topic = ArgTitle.match(/^(?:tell|inform|notify)(?: them)? about (.+?)[.]?$/i)?.[1];
-  if(!Topic || !ArgSource.includes(LIVE_MESSAGE_HEADER)) return ArgTitle;
+  if(!Topic || !ArgSource?.includes(LIVE_MESSAGE_HEADER)) return ArgTitle;
   const [Proposal, Question, Reply] = ContextLinesOf(ArgSource).slice(-3);
   if(!/^(?:should|shall|can) we (?:tell|inform|notify) them\?$/i.test(Question)
-    || !/^(?:yes[, ]+)?i(?:['’]ll| will) (?:tell|inform|notify) them\b/i.test(Reply)) return ArgTitle;
+    || !/^(?:yes[, ]+)?i(?:['’]ll| will) (?:tell|inform|notify) them(?: (?:by )?(?:today|tonight|tomorrow|eod|cob))?[.!]?$/i.test(Reply)) return ArgTitle;
 
   const Change = Proposal.match(/^we (?:should|plan to|will) ([^.!?]+) for (January|February|March|April|May|June|July|August|September|October|November|December)\.?$/i);
   if(!Change || !TitleNamesObjectRef(Topic, Change[1]) || !TitleNamesObjectRef(Change[1], Topic)) return ArgTitle;
