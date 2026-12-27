@@ -2,6 +2,7 @@
 const { createHash } = require('node:crypto');
 const ProposalLifetimeMs = 30 * 60 * 1000;
 const ContextResolution = require('./reminder-context-resolution');
+const { RepairThreadTaskTitle } = require('./reminder-display-selection');
 const ReminderJudgement = require('./reminder-judgement');
 
 const {
@@ -1026,10 +1027,16 @@ class RemindersAppMentionHandler {
       return true;
     }
 
+    // ignore bare earlier scan commands for title repair only. Preserve all content and numbering for extraction.
+    const HumanMessages = ThreadMessages.slice(0, -1).filter(ArgMessage =>
+      !ArgMessage.text.startsWith(ArgSlackApp.AppMentionString) ||
+      !/^(?:extract|propose|find|list|show|get)\s+(?:all\s+)?tasks?$/i.test(ArgMessage.text.slice(ArgSlackApp.AppMentionString.length).trim()));
+
     // resolve each distinct time expression once using the clock of the message that set it.
     const Dates = new Map();
     for(const Task of Candidates) {
       if(this.#PendingProposals.get(ProposalKey) !== Proposal) return true;
+      Task.title = RepairThreadTaskTitle(Task, HumanMessages);
       delete Task.due;
       if(!Task.deadlineTs || !Task.deadline || Task.duplicateOpenReminderID) continue;
       if(Task.deadlineTs === ArgEventInfo.ts || Task.sourceTs?.includes(ArgEventInfo.ts)) continue;

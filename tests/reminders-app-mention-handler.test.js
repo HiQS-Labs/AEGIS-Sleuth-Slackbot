@@ -1425,6 +1425,37 @@ describe('RemindersAppMentionHandler', () => {
     const Ready = { taskIndex: 1, title: 'Send invoice', assigneeID: 'U_A', deadline: 'tomorrow', sourceTs: [Scan.thread_ts],
       deadlineTs: Scan.thread_ts, confidence: 'high' };
 
+    test.each(['cited update', 'rescan', 'wrong owner', 'wrong client', 'uncited question', 'no outstanding reply', 'later correction'])(
+      'status-only title in preview and confirmation: %s', async ArgCase => {
+        const Status = 'Next up will be ClientA production';
+        const Target = ArgCase === 'wrong owner' ? 'U_B' : 'U_A';
+        const Client = ArgCase === 'wrong client' ? 'ClientB' : 'ClientA';
+        const Messages = [
+          { ts: Scan.thread_ts, user: 'U_A', text: Status },
+          { ts: '1700000001.000002', user: Scan.user,
+            text: `<@${Target}> did you update <https://${Client}.example|${Client}.example> Shipstation with this?` },
+          { ts: '1700000001.000003', user: 'U_A', text: ArgCase === 'no outstanding reply'
+            ? '<@U_REQUESTER> Thanks for checking.' : '<@U_REQUESTER> Not yet. Sorry got mixed up with other things.' },
+        ];
+        SlackApp.GetConversationMessagesAsync = async () => Messages.map(ArgMessage => ({ ...ArgMessage }));
+        const SourceTs = Messages.filter((_, Index) => ArgCase !== 'uncited question' || Index !== 1).map(ArgMessage => ArgMessage.ts);
+        if(ArgCase === 'rescan') Messages.push({ ts: '1700000001.0000035', user: Scan.user, text: SlackApp.AppMentionString + ' extract tasks' });
+        if(ArgCase === 'later correction') Messages.push({ ts: '1700000001.0000035', user: 'U_A', text: 'Done now.' });
+        AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...Ready, title: Status, sourceTs: SourceTs }] });
+        await Extract();
+        const Preview = SlackApp.SentMessages.at(-1).text;
+        await Confirm();
+        expect(TryScheduleRemindersAsync).toHaveBeenCalledTimes(1);
+        const Title = TryScheduleRemindersAsync.mock.calls[0][1];
+        expect(Preview).toContain(Title);
+        if(ArgCase === 'cited update' || ArgCase === 'rescan') {
+          expect(Title).toMatch(/\bupdate\b/i);
+          expect(Title).toMatch(/ClientA production/i);
+          expect(Title).toMatch(/Shipstation/i);
+        } else expect(Title).toBe(Status);
+      }
+    );
+
     test('a delayed preview cannot supersede a later posted scan or accept an earlier confirm', async () => {
       AIPipeline.ExtractMultiTaskCandidatesAsync.mockImplementation(async () =>
         ({ candidates: [{ ...Ready }] }));

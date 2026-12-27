@@ -579,7 +579,36 @@ function DropUnresolvedReferenceCandidates(ArgRendered, ArgEnriched, ArgIsUnreso
   return { kept: Kept, droppedCount: All.length - Kept.length };
 }
 
+/**
+ * A status alone can omit the action. Only recover it from the final cited exchange
+ * when the same owner explicitly says the update is outstanding.
+ * @param {{title: string, sourceTs: string[], assigneeID: string|null}} ArgTask
+ * @param {{ts: string, text: string, user: string}[]} ArgMessages Human messages before the scan.
+ */
+function RepairThreadTaskTitle(ArgTask, ArgMessages) {
+  const { title: Title, sourceTs: Sources, assigneeID: Owner } = ArgTask;
+  const Status = /^next up (?:is|will be) (([\w-]+) (?:production|staging))$/i.exec(Title);
+  if(!Status || !Owner || Sources?.length !== 3 || ArgMessages.length < 3) return Title;
+
+  const Exchange = ArgMessages.slice(-3);
+  const [Lead, Question, Reply] = Exchange;
+  if(!Exchange.every(ArgMessage => Sources.includes(ArgMessage.ts)) || Lead.text.trim() !== Title ||
+      Lead.user !== Owner || Reply.user !== Owner || !Question.text.startsWith(`<@${Owner}>`) ||
+      !Reply.text.startsWith(`<@${Question.user}>`)) return Title;
+
+  const Answer = TitleContract.NormalizeReminderTitle(Reply.text).text;
+  if(!/^not yet[.!]?(?: sorry[\w ]*[.!]?)?$/i.test(Answer) || /\b(?:but|now|done|instead|cancel\w*)\b/i.test(Answer)) return Title;
+  const Request = TitleContract.NormalizeReminderTitle(Question.text).text;
+  const Update = /^did you update ([\w-]+)(?:\.[\w-]+)* ([\w-]+)(?: with this)?\?$/i.exec(Request);
+  if(!Update || Update[1].toLowerCase() !== Status[2].toLowerCase()) return Title;
+
+  const Repaired = `Update ${Update[2]} on ${Status[1]}`;
+  return TitleContract.ValidateReminderTitle(Repaired).ok && !TaskGrounding.UngroundedTerms(Repaired, Lead.text + ' ' + Request).length
+    ? Repaired : Title;
+}
+
 module.exports = {
+  RepairThreadTaskTitle,
   SelectTaskText, SelectContextLine, DropUnresolvedReferenceCandidates, StripContextMarkers,
   ValidateReminderCandidate, IsObjectRefGrounded, TitleNamesObjectRef,
 };
