@@ -167,6 +167,7 @@ const SCHEDULING_TRIGGER_PATTERN = new RegExp(
 );
 
 const ASAP_TRIGGER_PATTERN = /\basap\b/i;
+const SPELLED_OUT_ASAP_PATTERN = /\bas\s+soon\s+as\s+possible\b/gi;
 
 /**
  * @typedef {Object} ReminderInfo
@@ -783,7 +784,9 @@ class RemindersAppMentionHandler {
     const Text = ReminderJudgement.OwnWords(ArgText);
     const Match = Text.match(SCHEDULING_TRIGGER_PATTERN);
     if(Match) return Match[0];
-    if(ASAP_TRIGGER_PATTERN.test(Text) && this.#HasStrongAsapIntentContext(Text))
+    // the spelled-out form goes through the same guarded check as `asap`.
+    const AsapText = Text.replace(SPELLED_OUT_ASAP_PATTERN, 'asap');
+    if(ASAP_TRIGGER_PATTERN.test(AsapText) && this.#HasStrongAsapIntentContext(AsapText))
       return 'asap';
     return null;
   }
