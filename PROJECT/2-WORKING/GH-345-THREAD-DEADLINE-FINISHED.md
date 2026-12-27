@@ -263,3 +263,12 @@ Sonnet 5.5 can qualify independently for thread extraction. Keep its existing fi
 The two operator-requested changes and the independent model assessment are complete. Release qualification remains blocked. The prior repair budget for missed work is exhausted. No timer or pending child run remains. The fresh 12 cases are spent. No workspace setting changed.
 
 The implementation review requested a guard for replies that correct or cancel a proposal. Both negative cases failed before the fix and passed on `e2e5136`. The same code passed all 12 ordinary replays. Independent approval of this last delta remains outstanding. Preserve this checkout for the local-only commits. To resume the broader campaign, address the missing action in status-only titles without borrowing an unrelated action, then require the original fixed checks and an unused blind sample. A separate Haiku adoption decision still requires its undated and ownership checks.
+
+## Operator-approved release checkpoint, 2026-12-27
+
+The operator approved the final numbered checklist, including a single status-title repair, joint verification, one integration PR, verified backups, conditional development and production rollout, and a read-only refinement dry run. This supersedes the earlier release hold subject to those checks. The latest instruction requires a fresh blind sample if extraction changes. Extraction remains frozen.
+
+- [x] The displayed action and target pass the original fixed criteria. The independent reviewer accepted the batch. The rescan finding was reproduced and corrected.
+- [x] Reconcile #344 once, verify the release version and lockfile, and run the combined local checks. See the [decision and limitations](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md#batch-release-decision-for-14359).
+- [ ] Verify integration CI, backups, development, promotion and production health in order. Keep #343 review resolution tied to its actual head.
+- [ ] Review the current reminder inventory privately and stop at the dry run. No live edits or workspace model changes. Haiku adoption remains on hold.
