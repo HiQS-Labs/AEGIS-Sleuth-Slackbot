@@ -127,7 +127,7 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
   const index = rows.map(({ key, title, channel, created, owners }) => ({ key, title, channel, created, owners }));
   for(let reviewer = 1; reviewer <= ArgReviewers; reviewer++) {
     const mine = rows.filter((_ArgRow, ArgIndex) => ArgIndex % ArgReviewers === reviewer - 1)
-      .map(({ ReminderID: _ArgId, AssigneeID: _ArgOwner, AssigneeIDs: _ArgOwners, GitHubUrls: _ArgUrls, ...ArgRest }) => ArgRest);
+      .map(({ ReminderID: ArgId, AssigneeID: ArgOwner, AssigneeIDs: ArgOwners, GitHubUrls: ArgUrls, ...ArgRest }) => ArgRest);
     // every reviewer sees all titles, so a duplicate in somebody else's packet can still be named.
     WritePrivate(path.join(RunDir, `packet-${reviewer}.json`), { today: new Date().toISOString().slice(0, 10), review: mine, AllReminders: index });
   }
@@ -273,7 +273,10 @@ function submit(ArgRunDir, ArgKeys, ArgApply, ArgFlags) {
   // its own file per submit: two at once must not check each other's rows.
   const ExpectPath = path.join(ArgRunDir, `expect-${randomUUID()}.json`);
   WritePrivate(ExpectPath, run.rows.filter(ArgRow => relied.has(ArgRow.key))
-    .map(({ ReminderID, text, AssigneeID, AssigneeIDs, GitHubUrls }) => ({ ReminderID, ReminderMessageText: text, AssigneeID: AssigneeID ?? null, AssigneeIDs, GitHubUrls })));
+    .map(ArgRow => ({
+      ReminderID: ArgRow.ReminderID, ReminderMessageText: ArgRow.text, AssigneeID: ArgRow.AssigneeID ?? null,
+      AssigneeIDs: ArgRow.AssigneeIDs, GitHubUrls: ArgRow.GitHubUrls,
+    })));
   const args = [
     '--workspace', run.workspace, '--expect', ExpectPath, '--reason', 'refine-reminders review', ...ArgFlags,
     ...chosen.flatMap(ArgRow => ArgRow.action === 'retitle' ? ['--retitle', `${ArgRow.ReminderID}=${ArgRow.NewTitle}`] : [`--${ArgRow.action}`, ArgRow.ReminderID]),

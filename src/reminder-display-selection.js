@@ -405,15 +405,15 @@ function ContextLinesOf(ArgAnalyzedSourceText) {
  */
 function RepairNotificationTitle(ArgTitle, ArgSource) {
   // ponytail: only normalize a direct reply about one matching topic. Existing exact dedup handles the rest.
-  const Topic = ArgTitle.match(/^(?:tell|inform|notify)(?: them)? about (.+?)[.]?$/i)?.[1];
-  if(!Topic || !ArgSource?.includes(LIVE_MESSAGE_HEADER)) return ArgTitle;
-  const [Proposal, Question, Reply] = ContextLinesOf(ArgSource).slice(-3);
-  if(!/^(?:should|shall|can) we (?:tell|inform|notify) them\?$/i.test(Question)
-    || !/^(?:yes[, ]+)?i(?:['’]ll| will) (?:tell|inform|notify) them(?: (?:by )?(?:today|tonight|tomorrow|eod|cob))?[.!]?$/i.test(Reply)) return ArgTitle;
+  const topic = ArgTitle.match(/^(?:tell|inform|notify)(?: them)? about (.+?)[.]?$/i)?.[1];
+  if(!topic || !ArgSource?.includes(LIVE_MESSAGE_HEADER)) return ArgTitle;
+  const [proposal, question, reply] = ContextLinesOf(ArgSource).slice(-3);
+  if(!/^(?:should|shall|can) we (?:tell|inform|notify) them\?$/i.test(question)
+    || !/^(?:yes[, ]+)?i(?:['’]ll| will) (?:tell|inform|notify) them(?: (?:by )?(?:today|tonight|tomorrow|eod|cob))?[.!]?$/i.test(reply)) return ArgTitle;
 
-  const Change = Proposal.match(/^we (?:should|plan to|will) ([^.!?]+) for (January|February|March|April|May|June|July|August|September|October|November|December)\.?$/i);
-  if(!Change || !TitleNamesObjectRef(Topic, Change[1]) || !TitleNamesObjectRef(Change[1], Topic)) return ArgTitle;
-  return `Tell them about ${Topic} for ${Change[2]}`;
+  const change = proposal.match(/^we (?:should|plan to|will) ([^.!?]+) for (January|February|March|April|May|June|July|August|September|October|November|December)\.?$/i);
+  if(!change || !TitleNamesObjectRef(topic, change[1]) || !TitleNamesObjectRef(change[1], topic)) return ArgTitle;
+  return `Tell them about ${topic} for ${change[2]}`;
 }
 
 /**
@@ -586,25 +586,25 @@ function DropUnresolvedReferenceCandidates(ArgRendered, ArgEnriched, ArgIsUnreso
  * @param {{ts: string, text: string, user: string}[]} ArgMessages Human messages before the scan.
  */
 function RepairThreadTaskTitle(ArgTask, ArgMessages) {
-  const { title: Title, sourceTs: Sources, assigneeID: Owner } = ArgTask;
-  const Status = /^next up (?:is|will be) (([\w-]+) (?:production|staging))$/i.exec(Title);
-  if(!Status || !Owner || Sources?.length !== 3 || ArgMessages.length < 3) return Title;
+  const { title, sourceTs: sources, assigneeID: owner } = ArgTask;
+  const status = /^next up (?:is|will be) (([\w-]+) (?:production|staging))$/i.exec(title);
+  if(!status || !owner || sources?.length !== 3 || ArgMessages.length < 3) return title;
 
-  const Exchange = ArgMessages.slice(-3);
-  const [Lead, Question, Reply] = Exchange;
-  if(!Exchange.every(ArgMessage => Sources.includes(ArgMessage.ts)) || Lead.text.trim() !== Title ||
-      Lead.user !== Owner || Reply.user !== Owner || !Question.text.startsWith(`<@${Owner}>`) ||
-      !Reply.text.startsWith(`<@${Question.user}>`)) return Title;
+  const exchange = ArgMessages.slice(-3);
+  const [lead, question, reply] = exchange;
+  if(!exchange.every(ArgMessage => sources.includes(ArgMessage.ts)) || lead.text.trim() !== title ||
+      lead.user !== owner || reply.user !== owner || !question.text.startsWith(`<@${owner}>`) ||
+      !reply.text.startsWith(`<@${question.user}>`)) return title;
 
-  const Answer = TitleContract.NormalizeReminderTitle(Reply.text).text;
-  if(!/^not yet[.!]?(?: sorry[\w ]*[.!]?)?$/i.test(Answer) || /\b(?:but|now|done|instead|cancel\w*)\b/i.test(Answer)) return Title;
-  const Request = TitleContract.NormalizeReminderTitle(Question.text).text;
-  const Update = /^did you update ([\w-]+)(?:\.[\w-]+)* ([\w-]+)(?: with this)?\?$/i.exec(Request);
-  if(!Update || Update[1].toLowerCase() !== Status[2].toLowerCase()) return Title;
+  const answer = TitleContract.NormalizeReminderTitle(reply.text).text;
+  if(!/^not yet[.!]?(?: sorry[\w ]*[.!]?)?$/i.test(answer) || /\b(?:but|now|done|instead|cancel\w*)\b/i.test(answer)) return title;
+  const request = TitleContract.NormalizeReminderTitle(question.text).text;
+  const update = /^did you update ([\w-]+)(?:\.[\w-]+)* ([\w-]+)(?: with this)?\?$/i.exec(request);
+  if(!update || update[1].toLowerCase() !== status[2].toLowerCase()) return title;
 
-  const Repaired = `Update ${Update[2]} on ${Status[1]}`;
-  return TitleContract.ValidateReminderTitle(Repaired).ok && !TaskGrounding.UngroundedTerms(Repaired, Lead.text + ' ' + Request).length
-    ? Repaired : Title;
+  const repaired = `Update ${update[2]} on ${status[1]}`;
+  return TitleContract.ValidateReminderTitle(repaired).ok && !TaskGrounding.UngroundedTerms(repaired, lead.text + ' ' + request).length
+    ? repaired : title;
 }
 
 module.exports = {

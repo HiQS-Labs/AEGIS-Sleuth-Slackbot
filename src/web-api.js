@@ -1178,17 +1178,17 @@ class WebAPI {
     try {
       // use a distinct envelope so an older API refuses the request instead of ignoring the guard.
       if(ArgReq.body?.reviewedActions !== undefined || ArgReq.body?.expected !== undefined) {
-        const { reviewedActions: Actions, expected: Expected } = ArgReq.body;
-        if(ArgReq.body.actions !== undefined || !Array.isArray(Expected) || !Expected.length)
+        const { reviewedActions: actions, expected } = ArgReq.body;
+        if(ArgReq.body.actions !== undefined || !Array.isArray(expected) || !expected.length)
           throw new Error('reviewed edits require a snapshot and reviewedActions only.');
-        Prepared = WebAPI.#PrepareBulkRequest({ actions: Actions });
-        const Ids = new Set(Expected.map(ArgRow => ArgRow.ReminderID));
-        if(Ids.size !== Expected.length || Expected.some(ArgRow => !ArgRow.ReminderID || typeof ArgRow.ReminderMessageText !== 'string'))
+        Prepared = WebAPI.#PrepareBulkRequest({ actions });
+        const ids = new Set(expected.map(ArgRow => ArgRow.ReminderID));
+        if(ids.size !== expected.length || expected.some(ArgRow => !ArgRow.ReminderID || typeof ArgRow.ReminderMessageText !== 'string'))
           throw new Error('invalid reminder review snapshot.');
-        for(const Item of Prepared) {
-          if(!['retitle', 'complete', 'cancel'].includes(Item.action) || !Ids.delete(Item.reminderId))
+        for(const item of Prepared) {
+          if(!['retitle', 'complete', 'cancel'].includes(item.action) || !ids.delete(item.reminderId))
             throw new Error('each reviewed target must appear once and match the snapshot.');
-          Item.Review = Expected;
+          item.Review = expected;
         }
       } else Prepared = WebAPI.#PrepareBulkRequest(ArgReq.body);
     } catch(error) {
@@ -1414,13 +1414,13 @@ class WebAPI {
         const Result = { ...(Item.reminderId ? { reminderId: Item.reminderId } : {}), action: Item.action };
         try {
           if(Item.Review) {
-            const Pending = RemindersModule.GetAllReminders();
-            for(const Expected of Item.Review) {
-              const Current = Pending.find((/** @type {any} */ ArgRow) => ArgRow.ReminderID === Expected.ReminderID);
-              if(!Current || ['completed', 'canceled', 'dead-letter'].includes(Current.State)
-                || Object.keys(Expected).some(ArgField => JSON.stringify(Reflect.get(Current, ArgField) ?? null) !== JSON.stringify(Expected[ArgField] ?? null)))
+            const pending = RemindersModule.GetAllReminders();
+            for(const expected of Item.Review) {
+              const current = pending.find((/** @type {any} */ ArgRow) => ArgRow.ReminderID === expected.ReminderID);
+              if(!current || ['completed', 'canceled', 'dead-letter'].includes(current.State)
+                || Object.keys(expected).some(ArgField => JSON.stringify(Reflect.get(current, ArgField) ?? null) !== JSON.stringify(expected[ArgField] ?? null)))
                 throw new Error('Review is stale. Check the remaining reminders again.');
-              if(Expected.ReminderID === Item.reminderId) Item.ExpectedVersion = GetReminderVersion(Current);
+              if(expected.ReminderID === Item.reminderId) Item.ExpectedVersion = GetReminderVersion(current);
             }
           }
           Object.assign(Result, await WebAPI.#ApplyBulkReminderActionAsync(RemindersModule, Item, Reason));

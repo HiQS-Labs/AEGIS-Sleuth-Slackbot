@@ -907,21 +907,21 @@ class RemindersAppMentionHandler {
    * @param {string} ArgZone
    */
   static #BuildMultiTaskProposalText(ArgCandidates, ArgZone) {
-    const Lines = [`*Proposed tasks from thread* (${ArgCandidates.length} found)`];
-    const Day = new Intl.DateTimeFormat('en-US', { timeZone: ArgZone, month: 'short', day: 'numeric', year: 'numeric' });
-    const Time = new Intl.DateTimeFormat('en-US', { timeZone: ArgZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-    for(const Task of ArgCandidates) {
-      const Hold = this.#HoldReason(Task);
-      const Owner = Task.assigneeID ? `<@${Task.assigneeID}>` : 'Needs owner';
-      const When = Task.due
-        ? `${Task.due <= new Date() ? 'Was due' : 'Due'} ${Day.format(Task.due)} at ${Time.format(Task.due)}`
-        : Task.deadline ? 'Check date' : 'No deadline';
-      const Flag = Task.flag && !Task.duplicateOpenReminderID ? `\n   > ⚠️ ${Task.flag}` : '';
-      Lines.push(`\n*${Task.taskIndex}.* ${Task.title || '(missing title)'}${Task.confidence === 'low' ? ' _(low confidence)_' : ''}` +
-        `\n   • ${Owner}   • ${When}${Hold ? `   • _Skipped${Hold === Owner ? '' : ' – ' + Hold}_` : ''}${Flag}`);
+    const lines = [`*Proposed tasks from thread* (${ArgCandidates.length} found)`];
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: ArgZone, month: 'short', day: 'numeric', year: 'numeric' });
+    const time = new Intl.DateTimeFormat('en-US', { timeZone: ArgZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    for(const task of ArgCandidates) {
+      const hold = this.#HoldReason(task);
+      const owner = task.assigneeID ? `<@${task.assigneeID}>` : 'Needs owner';
+      const when = task.due
+        ? `${task.due <= new Date() ? 'Was due' : 'Due'} ${day.format(task.due)} at ${time.format(task.due)}`
+        : task.deadline ? 'Check date' : 'No deadline';
+      const flag = task.flag && !task.duplicateOpenReminderID ? `\n   > ⚠️ ${task.flag}` : '';
+      lines.push(`\n*${task.taskIndex}.* ${task.title || '(missing title)'}${task.confidence === 'low' ? ' _(low confidence)_' : ''}` +
+        `\n   • ${owner}   • ${when}${hold ? `   • _Skipped${hold === owner ? '' : ' – ' + hold}_` : ''}${flag}`);
     }
-    Lines.push('\nMention me with `confirm` to schedule ready tasks only. Add missing owners or dates in the thread and rescan to update the list.');
-    return Lines.join('\n');
+    lines.push('\nMention me with `confirm` to schedule ready tasks only. Add missing owners or dates in the thread and rescan to update the list.');
+    return lines.join('\n');
   }
 
   /**
@@ -935,18 +935,18 @@ class RemindersAppMentionHandler {
    */
   async #HandleMultiTaskExtractionAsync(ArgSlackApp, ArgEventInfo) {
     const ProposalKey = `${ArgEventInfo.channel}:${ArgEventInfo.thread_ts || ArgEventInfo.ts}`;
-    const Prior = this.#PendingProposals.get(ProposalKey);
-    if(Prior && Number(ArgEventInfo.ts) < Number(Prior.requestTs)) return true;
-    const Proposal = { candidates: /** @type {any[]} */ ([]), previewTs: /** @type {string|null} */ (null),
+    const prior = this.#PendingProposals.get(ProposalKey);
+    if(prior && Number(ArgEventInfo.ts) < Number(prior.requestTs)) return true;
+    const proposal = { candidates: /** @type {any[]} */ ([]), previewTs: /** @type {string|null} */ (null),
       snapshot: '', requestTs: ArgEventInfo.ts, created: Date.now(), confirming: false };
     // invalidate the previous list before the first await, even for empty or failed rescans.
-    for(const [Key, Value] of this.#PendingProposals)
-      if(Value.created < Date.now() - ProposalLifetimeMs) this.#PendingProposals.delete(Key);
-    this.#PendingProposals.set(ProposalKey, Proposal);
+    for(const [key, value] of this.#PendingProposals)
+      if(value.created < Date.now() - ProposalLifetimeMs) this.#PendingProposals.delete(key);
+    this.#PendingProposals.set(ProposalKey, proposal);
     try {
-      return await this.#ProposeTasksAsync(ArgSlackApp, ArgEventInfo, ProposalKey, Proposal);
+      return await this.#ProposeTasksAsync(ArgSlackApp, ArgEventInfo, ProposalKey, proposal);
     } finally {
-      if(!Proposal.previewTs && this.#PendingProposals.get(ProposalKey) === Proposal)
+      if(!proposal.previewTs && this.#PendingProposals.get(ProposalKey) === proposal)
         this.#PendingProposals.delete(ProposalKey);
     }
   }
@@ -954,14 +954,14 @@ class RemindersAppMentionHandler {
   /**
    * @param {any} ArgSlackApp
    * @param {any} ArgEventInfo
-   * @param {string} ProposalKey
-   * @param {any} Proposal
+   * @param {string} ArgProposalKey
+   * @param {any} ArgProposal
    */
-  async #ProposeTasksAsync(ArgSlackApp, ArgEventInfo, ProposalKey, Proposal) {
+  async #ProposeTasksAsync(ArgSlackApp, ArgEventInfo, ArgProposalKey, ArgProposal) {
     let ThreadMessages;
     try {
       ThreadMessages = await this.#CollectWholeThreadHumanMessagesAsync(ArgSlackApp, ArgEventInfo);
-      Proposal.snapshot = createHash('sha256').update(JSON.stringify(ThreadMessages)).digest('hex');
+      ArgProposal.snapshot = createHash('sha256').update(JSON.stringify(ThreadMessages)).digest('hex');
       ThreadMessages.push({ ts: ArgEventInfo.ts, user: ArgEventInfo.user, text: ArgEventInfo.text });
     } catch(error) {
       ArgSlackApp.Logger.error('multi-task extraction: failed to collect thread messages:', error);
@@ -1006,7 +1006,7 @@ class RemindersAppMentionHandler {
         RecentCompletions
       );
     } catch(error) {
-      if(this.#PendingProposals.get(ProposalKey) !== Proposal) return true;
+      if(this.#PendingProposals.get(ArgProposalKey) !== ArgProposal) return true;
       ArgSlackApp.Logger.error('multi-task extraction: pipeline error:', error);
       await ArgSlackApp.PostMessageTextAsync(
         ArgEventInfo.channel,
@@ -1016,7 +1016,7 @@ class RemindersAppMentionHandler {
       return true;
     }
 
-    if(this.#PendingProposals.get(ProposalKey) !== Proposal) return true;
+    if(this.#PendingProposals.get(ArgProposalKey) !== ArgProposal) return true;
     const Candidates = ExtractionResult?.candidates || [];
     if(Candidates.length === 0) {
       await ArgSlackApp.PostMessageTextAsync(
@@ -1033,33 +1033,33 @@ class RemindersAppMentionHandler {
       !/^(?:extract|propose|find|list|show|get)\s+(?:all\s+)?tasks?$/i.test(ArgMessage.text.slice(ArgSlackApp.AppMentionString.length).trim()));
 
     // resolve each distinct time expression once using the clock of the message that set it.
-    const Dates = new Map();
-    for(const Task of Candidates) {
-      if(this.#PendingProposals.get(ProposalKey) !== Proposal) return true;
-      Task.title = RepairThreadTaskTitle(Task, HumanMessages);
-      delete Task.due;
-      if(!Task.deadlineTs || !Task.deadline || Task.duplicateOpenReminderID) continue;
-      if(Task.deadlineTs === ArgEventInfo.ts || Task.sourceTs?.includes(ArgEventInfo.ts)) continue;
-      const Source = new Date(Number(Task.deadlineTs) * 1000);
-      if(!Number.isFinite(Source.getTime())) continue;
-      const Key = `${Task.deadlineTs}:${Task.deadline}`;
+    const dates = new Map();
+    for(const task of Candidates) {
+      if(this.#PendingProposals.get(ArgProposalKey) !== ArgProposal) return true;
+      task.title = RepairThreadTaskTitle(task, HumanMessages);
+      delete task.due;
+      if(!task.deadlineTs || !task.deadline || task.duplicateOpenReminderID) continue;
+      if(task.deadlineTs === ArgEventInfo.ts || task.sourceTs?.includes(ArgEventInfo.ts)) continue;
+      const source = new Date(Number(task.deadlineTs) * 1000);
+      if(!Number.isFinite(source.getTime())) continue;
+      const key = `${task.deadlineTs}:${task.deadline}`;
       try {
-        if(!Dates.has(Key)) Dates.set(Key, await ActiveAIPipeline.ExtractDateWithGptAsync(Task.deadline, Source));
-        const Result = Dates.get(Key);
-        if(Result?.success && Number.isFinite(Result.date?.getTime())) Task.due = Result.date;
+        if(!dates.has(key)) dates.set(key, await ActiveAIPipeline.ExtractDateWithGptAsync(task.deadline, source));
+        const result = dates.get(key);
+        if(result?.success && Number.isFinite(result.date?.getTime())) task.due = result.date;
       } catch(error) {
         ArgSlackApp.Logger.warn('could not resolve proposed deadline', error);
       }
     }
-    if(this.#PendingProposals.get(ProposalKey) !== Proposal) return true;
-    Proposal.candidates = Candidates;
-    const Text = RemindersAppMentionHandler.#BuildMultiTaskProposalText(Candidates, ArgSlackApp.WorkspaceInfo?.MAIN_TIMEZONE || 'UTC');
-    const Posted = await ArgSlackApp.PostMessageTextAsync(ArgEventInfo.channel, ArgEventInfo.ts, Text);
-    if(Posted && this.#PendingProposals.get(ProposalKey) !== Proposal) {
+    if(this.#PendingProposals.get(ArgProposalKey) !== ArgProposal) return true;
+    ArgProposal.candidates = Candidates;
+    const text = RemindersAppMentionHandler.#BuildMultiTaskProposalText(Candidates, ArgSlackApp.WorkspaceInfo?.MAIN_TIMEZONE || 'UTC');
+    const posted = await ArgSlackApp.PostMessageTextAsync(ArgEventInfo.channel, ArgEventInfo.ts, text);
+    if(posted && this.#PendingProposals.get(ArgProposalKey) !== ArgProposal) {
       // two posts arrived out of order. Neither list is safe to confirm.
-      this.#PendingProposals.delete(ProposalKey);
+      this.#PendingProposals.delete(ArgProposalKey);
       await ArgSlackApp.PostMessageTextAsync(ArgEventInfo.channel, ArgEventInfo.ts, 'These scans overlapped. Please rescan before confirming.');
-    } else Proposal.previewTs = Posted;
+    } else ArgProposal.previewTs = posted;
     return true;
   }
 
@@ -1086,8 +1086,8 @@ class RemindersAppMentionHandler {
     const ReplyAsync = (/** @type {string} */ ArgText) => ArgSlackApp.PostMessageTextAsync(ArgEventInfo.channel, ArgEventInfo.ts, ArgText);
     const VerifyAsync = async () => {
       try {
-        const Messages = await this.#CollectWholeThreadHumanMessagesAsync(ArgSlackApp, ArgEventInfo);
-        return IsCurrent() && Proposal.snapshot === createHash('sha256').update(JSON.stringify(Messages.filter(ArgMsg => ArgMsg.ts !== Proposal.requestTs))).digest('hex');
+        const messages = await this.#CollectWholeThreadHumanMessagesAsync(ArgSlackApp, ArgEventInfo);
+        return IsCurrent() && Proposal.snapshot === createHash('sha256').update(JSON.stringify(messages.filter(ArgMsg => ArgMsg.ts !== Proposal.requestTs))).digest('hex');
       } catch(error) {
         ArgSlackApp.Logger.warn('could not verify task proposal', error);
         return false;
@@ -1098,28 +1098,28 @@ class RemindersAppMentionHandler {
         await ReplyAsync('The thread changed or I could not verify this list. Please rescan before confirming.');
         return true;
       }
-      let Created = 0;
-      const Skips = [];
-      for(const Task of Proposal.candidates) {
-        const Hold = RemindersAppMentionHandler.#HoldReason(Task);
-        if(!Task.title?.trim()) ArgSlackApp.Logger.warn(`skipping blank title taskIndex=${Task.taskIndex}`);
-        if(Hold || !IsCurrent()) {
-          Skips.push(`#${Task.taskIndex} ${Hold || 'Rescan needed'}`);
+      let created = 0;
+      const skips = [];
+      for(const task of Proposal.candidates) {
+        const hold = RemindersAppMentionHandler.#HoldReason(task);
+        if(!task.title?.trim()) ArgSlackApp.Logger.warn(`skipping blank title taskIndex=${task.taskIndex}`);
+        if(hold || !IsCurrent()) {
+          skips.push(`#${task.taskIndex} ${hold || 'Rescan needed'}`);
           continue;
         }
         try {
-          const Scheduled = await this.#TryScheduleRemindersAsync(
-            ArgSlackApp, Task.title, ArgEventInfo.channel, Task.sourceTs[0], Task.assigneeID, false,
-            ArgEventInfo.thread_ts || ArgEventInfo.ts, null, false, null, true, { Due: Task.due, IsCurrent, VerifyAsync }
+          const scheduled = await this.#TryScheduleRemindersAsync(
+            ArgSlackApp, task.title, ArgEventInfo.channel, task.sourceTs[0], task.assigneeID, false,
+            ArgEventInfo.thread_ts || ArgEventInfo.ts, null, false, null, true, { Due: task.due, IsCurrent, VerifyAsync }
           );
-          if(Scheduled) Created++;
-          else Skips.push(`#${Task.taskIndex} Already open or no longer current`);
+          if(scheduled) created++;
+          else skips.push(`#${task.taskIndex} Already open or no longer current`);
         } catch(error) {
           ArgSlackApp.Logger.error('multi-task confirm failed', error);
-          Skips.push(`#${Task.taskIndex} Check reminders before retrying`);
+          skips.push(`#${task.taskIndex} Check reminders before retrying`);
         }
       }
-      await ReplyAsync(`Created ${Created} reminder${Created === 1 ? '' : 's'}.` + (Skips.length ? ' Skipped ' + Skips.join(', ') : ''));
+      await ReplyAsync(`Created ${created} reminder${created === 1 ? '' : 's'}.` + (skips.length ? ' Skipped ' + skips.join(', ') : ''));
       return true;
     } finally {
       if(this.#PendingProposals.get(ProposalKey) === Proposal) this.#PendingProposals.delete(ProposalKey);

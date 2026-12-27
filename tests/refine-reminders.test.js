@@ -36,7 +36,7 @@ describe('refine-reminders', () => {
         const body = options.body ? JSON.parse(options.body) : null;
         if(body) fs.appendFileSync(${JSON.stringify(posts)}, JSON.stringify(body) + '\\n');
         else fs.appendFileSync(${JSON.stringify(path.join(directory, 'gets.log'))}, 'x');
-        const data = body ? { results: body.reviewedActions.map(item => ({ ...item, status: 'updated' })), counts: {} } : JSON.parse(fs.readFileSync(fs.existsSync(${JSON.stringify(live + '.later')}) && fs.readFileSync(${JSON.stringify(path.join(directory, 'gets.log'))}, 'utf8').length > 1 ? ${JSON.stringify(live + '.later')} : ${JSON.stringify(live)}, 'utf8'));
+        const data = body ? { results: body.reviewedActions.map(ArgItem => ({ ...ArgItem, status: 'updated' })), counts: {} } : JSON.parse(fs.readFileSync(fs.existsSync(${JSON.stringify(live + '.later')}) && fs.readFileSync(${JSON.stringify(path.join(directory, 'gets.log'))}, 'utf8').length > 1 ? ${JSON.stringify(live + '.later')} : ${JSON.stringify(live)}, 'utf8'));
         return { ok: true, status: 200, json: async () => ({ success: true, data }) };
       };`);
   });

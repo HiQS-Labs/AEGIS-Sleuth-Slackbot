@@ -9,6 +9,18 @@ const DecisionExplain = require('./decision-explain');
 const ReminderOwnership = require('./reminder-ownership');
 const ReminderJudgement = require('./reminder-judgement');
 
+/**
+ * The date prompt converts explicit zones to BASE OFFSET before returning clock components.
+ * Match zone notation separately from local dates such as 2027-03-15 and 3/15.
+ * @param {string} ArgPhrase
+ */
+function HasExplicitTimeZone(ArgPhrase) {
+  const ZoneAbbreviation = /\b(?:UTC|GMT|[ECMP][DS]?T|[ANH][DS]T|AK[DS]T|[CEW]ES?T|BST|IST|[ECW]AT|SAST|[JK]ST|HKT|SGT|ICT|PKT|MSK|A[ECW][DS]T|NZ[DS]T)\b/i;
+  const ZoneName = /\b(?:[a-z_]+\/[a-z_]+|(?:pacific|mountain|central|eastern|central european|east africa|india|japan|british) (?:(?:standard|summer|daylight) )?time)\b/i;
+  const NumericOffset = /(?:^|[\s(]|\d:\d\d|[ap]m)[+-](?:[01]\d|2[0-3]):?[0-5]\d\b|\d{2}:\d{2}(?::\d{2})?Z\b/i;
+  return ZoneAbbreviation.test(ArgPhrase) || ZoneName.test(ArgPhrase) || NumericOffset.test(ArgPhrase);
+}
+
 // deduplication decision spec. Prompt assets and validation live with the shared decision helper;
 // only the payload shaping below is dedup-specific.
 const DedupDecisionSpec = Object.freeze({
@@ -957,12 +969,12 @@ class RemindersAIPipeline {
     const CurrentUtcDate = ArgSourceDate ?? new Date();
     if(ArgSourceDate) {
       // elapsed hours are independent of changes in the calendar clock.
-      const Relative = ArgSchedulingTrigger.trim().match(/^in\s+(\d+)\s+(minutes?|hours?)$/i);
-      const Urgent = /^(?:asap|as soon as possible|today|later today)$/i.test(ArgSchedulingTrigger.trim());
-      if(Urgent || Relative) {
-        const Minutes = Relative ? Number(Relative[1]) * (/^h/i.test(Relative[2]) ? 60 : 1) : 180;
-        const Instant = new Date(ArgSourceDate.getTime() + Minutes * 60000);
-        return { success: Number.isFinite(Instant.getTime()), date: Instant, phrase: ArgSchedulingTrigger };
+      const relative = ArgSchedulingTrigger.trim().match(/^in\s+(\d+)\s+(minutes?|hours?)$/i);
+      const urgent = /^(?:asap|as soon as possible|today|later today)$/i.test(ArgSchedulingTrigger.trim());
+      if(urgent || relative) {
+        const minutes = relative ? Number(relative[1]) * (/^h/i.test(relative[2]) ? 60 : 1) : 180;
+        const instant = new Date(ArgSourceDate.getTime() + minutes * 60000);
+        return { success: Number.isFinite(instant.getTime()), date: instant, phrase: ArgSchedulingTrigger };
       }
     }
 
@@ -1012,11 +1024,11 @@ class RemindersAIPipeline {
 
     if(ArgSourceDate) {
       // wall-clock deadlines use the target day's offset. Explicit zones were already converted by the extractor.
-      const Zone = this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE;
-      if(!/\b(?:[ECMP][DS]?T|UTC|GMT|[A-Z]+\/[A-Z_]+)\b/i.test(ArgSchedulingTrigger)) {
-        const Offset = DateUtils.GetTimeZoneOffsetInMinutes(Zone, AnchorDate);
-        AnchorDate.setUTCMinutes(AnchorDate.getUTCMinutes() + MainTimeZoneOffsetInMinutes - Offset);
-        if(DateUtils.GetTimeZoneOffsetInMinutes(Zone, AnchorDate) !== Offset)
+      const zone = this.#SlackApp.WorkspaceInfo.MAIN_TIMEZONE;
+      if(!HasExplicitTimeZone(ArgSchedulingTrigger)) {
+        const offset = DateUtils.GetTimeZoneOffsetInMinutes(zone, AnchorDate);
+        AnchorDate.setUTCMinutes(AnchorDate.getUTCMinutes() + MainTimeZoneOffsetInMinutes - offset);
+        if(DateUtils.GetTimeZoneOffsetInMinutes(zone, AnchorDate) !== offset)
           return { success: false, date: null, phrase: "" };
       }
       return { success: true, date: AnchorDate, phrase: ArgSchedulingTrigger };
@@ -1082,8 +1094,8 @@ class RemindersAIPipeline {
     if(ArgExisting.OriginalMessageID !== ArgCandidate.OriginalMessageID) return false;
     if(!ArgCandidate.ConfirmedTask) return true;
     if(ArgExisting.OriginalChannelID !== ArgCandidate.OriginalChannelID) return false;
-    const Key = ArgExisting.ConfirmedTask || SlackFormatUtils.ExtractKeyTasks(ArgExisting.ReminderMessageText).toLowerCase().trim().replace(/\s+/g, ' ');
-    return Key === ArgCandidate.ConfirmedTask;
+    const key = ArgExisting.ConfirmedTask || SlackFormatUtils.ExtractKeyTasks(ArgExisting.ReminderMessageText).toLowerCase().trim().replace(/\s+/g, ' ');
+    return key === ArgCandidate.ConfirmedTask;
   }
 
   /**
@@ -1113,8 +1125,8 @@ class RemindersAIPipeline {
 
     // Fast check: is there already a reminder for this exact Slack message?
     const FoundDuplicateByMessageID = ExistingReminders.find(
-      /** @param {import('./reminders-module').ReminderInfo} reminder */
-      (reminder) => RemindersAIPipeline.MatchesSourceTask(reminder, ArgReminderInfo)
+      /** @param {import('./reminders-module').ReminderInfo} ArgReminder */
+      (ArgReminder) => RemindersAIPipeline.MatchesSourceTask(ArgReminder, ArgReminderInfo)
     );
     if (FoundDuplicateByMessageID) {
       return {
@@ -1248,21 +1260,21 @@ class RemindersAIPipeline {
       }
       Candidate.assigneeID = Constrained.assigneeID;
       // trust Slack timestamps from the numbered transcript, never a model-generated timestamp.
-      const Sources = Candidate.sourceMessageNumbers || [];
-      Candidate.sourceTs = Sources.every(ArgN => Number.isInteger(ArgN) && ArgThreadMessages[ArgN - 1])
-        ? Sources.map(ArgN => ArgThreadMessages[ArgN - 1].ts) : [];
+      const sources = Candidate.sourceMessageNumbers || [];
+      Candidate.sourceTs = sources.every(ArgN => Number.isInteger(ArgN) && ArgThreadMessages[ArgN - 1])
+        ? sources.map(ArgN => ArgThreadMessages[ArgN - 1].ts) : [];
       // a blank resolution withdraws timing even when the response repeats the old phrase.
       if(Candidate.deadlineResolution === 'blank') {
         Candidate.deadline = null;
         Candidate.deadlineMessageNumber = null;
       }
-      const Evidence = ArgThreadMessages[(Candidate.deadlineMessageNumber ?? 0) - 1];
-      const Quoted = Candidate.deadlineResolution === 'explicit' && Candidate.deadline?.trim()
-        && Evidence && new RegExp('(?<![\\p{L}\\p{N}])' + Candidate.deadline.trim().replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
-          + '(?![\\p{L}\\p{N}])', 'iu').test(Evidence.text);
-      const Convention = Candidate.deadlineResolution === 'convention' && DeadlineConvention
-        && Candidate.deadline === DeadlineConvention && /\b(soon|later)\b/i.test(Evidence?.text || '');
-      Candidate.deadlineTs = Evidence && (Quoted || Convention) ? Evidence.ts : null;
+      const evidence = ArgThreadMessages[(Candidate.deadlineMessageNumber ?? 0) - 1];
+      const quoted = Candidate.deadlineResolution === 'explicit' && Candidate.deadline?.trim()
+        && evidence && new RegExp('(?<![\\p{L}\\p{N}])' + Candidate.deadline.trim().replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+          + '(?![\\p{L}\\p{N}])', 'iu').test(evidence.text);
+      const convention = Candidate.deadlineResolution === 'convention' && DeadlineConvention
+        && Candidate.deadline === DeadlineConvention && /\b(soon|later)\b/i.test(evidence?.text || '');
+      Candidate.deadlineTs = evidence && (quoted || convention) ? evidence.ts : null;
     }
 
     return Result;

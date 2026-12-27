@@ -1419,108 +1419,108 @@ describe('RemindersAppMentionHandler', () => {
       });
     });
 
-    const Scan = { channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '1700000001.000004', thread_ts: '1700000001.000001' };
-    const Extract = () => MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...Scan, text: `${SlackApp.AppMentionString} extract tasks` });
-    const Confirm = () => MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...Scan, ts: '4102444800.000001', text: `${SlackApp.AppMentionString} confirm` });
-    const Ready = { taskIndex: 1, title: 'Send invoice', assigneeID: 'U_A', deadline: 'tomorrow', sourceTs: [Scan.thread_ts],
-      deadlineTs: Scan.thread_ts, confidence: 'high' };
+    const scan = { channel: 'C_GENERAL', user: 'U_REQUESTER', ts: '1700000001.000004', thread_ts: '1700000001.000001' };
+    const extract = () => MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...scan, text: `${SlackApp.AppMentionString} extract tasks` });
+    const confirm = () => MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...scan, ts: '4102444800.000001', text: `${SlackApp.AppMentionString} confirm` });
+    const ready = { taskIndex: 1, title: 'Send invoice', assigneeID: 'U_A', deadline: 'tomorrow', sourceTs: [scan.thread_ts],
+      deadlineTs: scan.thread_ts, confidence: 'high' };
 
     test.each(['cited update', 'rescan', 'wrong owner', 'wrong client', 'uncited question', 'no outstanding reply', 'later correction'])(
       'status-only title in preview and confirmation: %s', async ArgCase => {
-        const Status = 'Next up will be ClientA production';
-        const Target = ArgCase === 'wrong owner' ? 'U_B' : 'U_A';
-        const Client = ArgCase === 'wrong client' ? 'ClientB' : 'ClientA';
-        const Messages = [
-          { ts: Scan.thread_ts, user: 'U_A', text: Status },
-          { ts: '1700000001.000002', user: Scan.user,
-            text: `<@${Target}> did you update <https://${Client}.example|${Client}.example> Shipstation with this?` },
+        const status = 'Next up will be ClientA production';
+        const target = ArgCase === 'wrong owner' ? 'U_B' : 'U_A';
+        const client = ArgCase === 'wrong client' ? 'ClientB' : 'ClientA';
+        const messages = [
+          { ts: scan.thread_ts, user: 'U_A', text: status },
+          { ts: '1700000001.000002', user: scan.user,
+            text: `<@${target}> did you update <https://${client}.example|${client}.example> Shipstation with this?` },
           { ts: '1700000001.000003', user: 'U_A', text: ArgCase === 'no outstanding reply'
             ? '<@U_REQUESTER> Thanks for checking.' : '<@U_REQUESTER> Not yet. Sorry got mixed up with other things.' },
         ];
-        SlackApp.GetConversationMessagesAsync = async () => Messages.map(ArgMessage => ({ ...ArgMessage }));
-        const SourceTs = Messages.filter((_, Index) => ArgCase !== 'uncited question' || Index !== 1).map(ArgMessage => ArgMessage.ts);
-        if(ArgCase === 'rescan') Messages.push({ ts: '1700000001.0000035', user: Scan.user, text: SlackApp.AppMentionString + ' extract tasks' });
-        if(ArgCase === 'later correction') Messages.push({ ts: '1700000001.0000035', user: 'U_A', text: 'Done now.' });
-        AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...Ready, title: Status, sourceTs: SourceTs }] });
-        await Extract();
-        const Preview = SlackApp.SentMessages.at(-1).text;
-        await Confirm();
+        SlackApp.GetConversationMessagesAsync = async () => messages.map(ArgMessage => ({ ...ArgMessage }));
+        const SourceTs = messages.filter((ArgMessage, ArgIndex) => ArgCase !== 'uncited question' || ArgIndex !== 1).map(ArgMessage => ArgMessage.ts);
+        if(ArgCase === 'rescan') messages.push({ ts: '1700000001.0000035', user: scan.user, text: SlackApp.AppMentionString + ' extract tasks' });
+        if(ArgCase === 'later correction') messages.push({ ts: '1700000001.0000035', user: 'U_A', text: 'Done now.' });
+        AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...ready, title: status, sourceTs: SourceTs }] });
+        await extract();
+        const preview = SlackApp.SentMessages.at(-1).text;
+        await confirm();
         expect(TryScheduleRemindersAsync).toHaveBeenCalledTimes(1);
-        const Title = TryScheduleRemindersAsync.mock.calls[0][1];
-        expect(Preview).toContain(Title);
+        const title = TryScheduleRemindersAsync.mock.calls[0][1];
+        expect(preview).toContain(title);
         if(ArgCase === 'cited update' || ArgCase === 'rescan') {
-          expect(Title).toMatch(/\bupdate\b/i);
-          expect(Title).toMatch(/ClientA production/i);
-          expect(Title).toMatch(/Shipstation/i);
-        } else expect(Title).toBe(Status);
+          expect(title).toMatch(/\bupdate\b/i);
+          expect(title).toMatch(/ClientA production/i);
+          expect(title).toMatch(/Shipstation/i);
+        } else expect(title).toBe(status);
       }
     );
 
     test('a delayed preview cannot supersede a later posted scan or accept an earlier confirm', async () => {
       AIPipeline.ExtractMultiTaskCandidatesAsync.mockImplementation(async () =>
-        ({ candidates: [{ ...Ready }] }));
-      let Finish;
-      let Started;
-      const Posting = new Promise(ArgResolve => { Started = ArgResolve; });
+        ({ candidates: [{ ...ready }] }));
+      let finish;
+      let started;
+      const posting = new Promise(ArgResolve => { started = ArgResolve; });
       jest.spyOn(SlackApp, 'PostMessageTextAsync').mockImplementationOnce(() =>
-        new Promise(ArgResolve => { Finish = ArgResolve; Started(); }));
-      const First = Extract();
-      await Posting;
-      await Extract();
-      await MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...Scan, ts: '1699999999.000100', text: SlackApp.AppMentionString + ' confirm' });
+        new Promise(ArgResolve => { finish = ArgResolve; started(); }));
+      const first = extract();
+      await posting;
+      await extract();
+      await MultiTaskHandler.OnAppMentionAsync(SlackApp, { ...scan, ts: '1699999999.000100', text: SlackApp.AppMentionString + ' confirm' });
       expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
-      Finish('1800000000.100020');
-      await First;
-      await Confirm();
+      finish('1800000000.100020');
+      await first;
+      await confirm();
       expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
     });
 
     test('only ready work schedules once, with no implicit owner or rolled date', async () => {
-      const Due = new Date('2099-05-15T12:00:00Z');
-      AIPipeline.ExtractDateWithGptAsync = jest.fn().mockResolvedValueOnce({ success: true, date: Due })
+      const due = new Date('2099-05-15T12:00:00Z');
+      AIPipeline.ExtractDateWithGptAsync = jest.fn().mockResolvedValueOnce({ success: true, date: due })
         .mockResolvedValueOnce({ success: true, date: new Date('2026-12-03T18:00:00Z') });
       AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [
-        Ready, { ...Ready, taskIndex: 2, assigneeID: null }, { ...Ready, taskIndex: 3, deadline: 'today' },
-        { ...Ready, taskIndex: 4, deadline: null }, { ...Ready, taskIndex: 5, duplicateOpenReminderID: 'secret-uuid' }
+        ready, { ...ready, taskIndex: 2, assigneeID: null }, { ...ready, taskIndex: 3, deadline: 'today' },
+        { ...ready, taskIndex: 4, deadline: null }, { ...ready, taskIndex: 5, duplicateOpenReminderID: 'secret-uuid' }
       ] });
-      await Extract();
-      const Text = SlackApp.SentMessages.at(-1).text;
-      expect(Text).toContain('Needs owner');
-      expect(Text).toContain('Was due Dec 3');
-      expect(Text).not.toContain('secret-uuid');
-      expect(AIPipeline.ExtractDateWithGptAsync).toHaveBeenCalledWith('tomorrow', new Date(Number(Scan.thread_ts) * 1000));
-      await Promise.all([Confirm(), Confirm()]);
+      await extract();
+      const text = SlackApp.SentMessages.at(-1).text;
+      expect(text).toContain('Needs owner');
+      expect(text).toContain('Was due Dec 3');
+      expect(text).not.toContain('secret-uuid');
+      expect(AIPipeline.ExtractDateWithGptAsync).toHaveBeenCalledWith('tomorrow', new Date(Number(scan.thread_ts) * 1000));
+      await Promise.all([confirm(), confirm()]);
       expect(TryScheduleRemindersAsync).toHaveBeenCalledTimes(1);
-      const Call = TryScheduleRemindersAsync.mock.calls[0];
-      expect(Call[4]).toBe('U_A');
-      expect(Call[11].Due).toEqual(Due);
+      const call = TryScheduleRemindersAsync.mock.calls[0];
+      expect(call[4]).toBe('U_A');
+      expect(call[11].Due).toEqual(due);
     });
 
     test.each(['rescan', 'confirm'])('failed thread read during %s invalidates the previous list', async ArgStage => {
-      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...Ready }] });
-      await Extract();
+      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...ready }] });
+      await extract();
       jest.spyOn(SlackApp, 'GetConversationMessagesAsync').mockRejectedValueOnce(new Error('unavailable'));
-      if(ArgStage === 'rescan') await Extract();
-      else await Confirm();
+      if(ArgStage === 'rescan') await extract();
+      else await confirm();
       expect(SlackApp.SentMessages.at(-1)?.text).toMatch(/rescan/i);
-      await Confirm();
+      await confirm();
       expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
     });
 
     test.each(['empty', 'failure', 'not posted', 'edited', 'expired'])('%s blocks stale confirmation', async ArgCase => {
-      const Due = new Date('2099-05-15T12:00:00Z');
-      AIPipeline.ExtractDateWithGptAsync.mockResolvedValue({ success: true, date: Due });
-      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...Ready }] });
-      await Extract();
+      const due = new Date('2099-05-15T12:00:00Z');
+      AIPipeline.ExtractDateWithGptAsync.mockResolvedValue({ success: true, date: due });
+      AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [{ ...ready }] });
+      await extract();
       if(ArgCase === 'edited') SlackApp.GetConversationMessagesAsync = async () => [{ user: 'U_A', text: 'cancel', ts: '1700000001.000007' }];
-      else if(ArgCase === 'expired') Due.setTime(1);
+      else if(ArgCase === 'expired') due.setTime(1);
       else {
         if(ArgCase === 'empty') AIPipeline.ExtractMultiTaskCandidatesAsync.mockResolvedValue({ candidates: [] });
         if(ArgCase === 'failure') AIPipeline.ExtractMultiTaskCandidatesAsync.mockRejectedValue(new Error('failed'));
         if(ArgCase === 'not posted') jest.spyOn(SlackApp, 'PostMessageTextAsync').mockResolvedValueOnce(null);
-        await Extract();
+        await extract();
       }
-      await Confirm();
+      await confirm();
       expect(TryScheduleRemindersAsync).not.toHaveBeenCalled();
     });
 
