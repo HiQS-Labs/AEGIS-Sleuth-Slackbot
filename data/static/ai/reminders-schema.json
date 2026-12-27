@@ -14,7 +14,7 @@
       },
       "rationale": {
         "type": "string",
-        "description": "Detailed explanation of how the model arrived at the given recommendation."
+        "description": "Brief evidence for the recommendation. For a thread reply, identify which distinct actions the reply requests or commits to and give the exact reminder count."
       },
       "reminders": {
         "type": "array",
@@ -77,7 +77,7 @@
           ],
           "additionalProperties": false
         },
-        "description": "Array of reminders with relevant details. Empty if 'recommendation' is 'ignore'."
+        "description": "One entry per distinct action in the live message. A commitment to notify someone about a change yields exactly one entry, with the effective period in its title. Never include alternate phrasings of the same action or a combined summary alongside individual tasks. Empty if 'recommendation' is 'ignore'."
       }
     },
     "required": [

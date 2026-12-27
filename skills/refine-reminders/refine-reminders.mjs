@@ -106,6 +106,7 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
       // short keys: a reviewer copies these back far more reliably than UUIDs.
       key: `R${String(ArgIndex + 1).padStart(2, '0')}`,
       ReminderID: ArgRecord.ReminderID,
+      AssigneeID: ArgRecord.AssigneeID ?? null,
       AssigneeIDs: ArgRecord.AssigneeIDs ?? null,
       GitHubUrls: ArgRecord.GitHubUrls ?? null,
       title: SlackFormatUtils.ExtractReminderTitle(text),
@@ -126,7 +127,7 @@ async function PrepareAsync(ArgBackupPath, ArgReviewers, ArgFlags) {
   const index = rows.map(({ key, title, channel, created, owners }) => ({ key, title, channel, created, owners }));
   for(let reviewer = 1; reviewer <= ArgReviewers; reviewer++) {
     const mine = rows.filter((_ArgRow, ArgIndex) => ArgIndex % ArgReviewers === reviewer - 1)
-      .map(({ ReminderID: _ArgId, AssigneeIDs: _ArgOwners, GitHubUrls: _ArgUrls, ...ArgRest }) => ArgRest);
+      .map(({ ReminderID: ArgId, AssigneeID: ArgOwner, AssigneeIDs: ArgOwners, GitHubUrls: ArgUrls, ...ArgRest }) => ArgRest);
     // every reviewer sees all titles, so a duplicate in somebody else's packet can still be named.
     WritePrivate(path.join(RunDir, `packet-${reviewer}.json`), { today: new Date().toISOString().slice(0, 10), review: mine, AllReminders: index });
   }
@@ -191,7 +192,7 @@ function CloseProblem(ArgRow, ArgItem, ArgItems, ArgRows) {
   if(!LaterMessages(ArgRow).some(ArgMessage => flatten(ArgMessage).includes(quote))) return 'the quoted evidence is not in a message after the request, or in a closed GitHub link';
   const body = flatten(String(ArgItem.evidence).replace(MessageHeader, ''));
   if(!body) return 'the quoted evidence is only a message header';
-  // Sleuth's own confirmation and later replies can repeat the request.
+  // the bot's own confirmation and later replies can repeat the request.
   return body.length >= MinQuote && flatten(ArgRow.text).includes(body) ? 'the quoted evidence repeats the request, not proof that it is done' : null;
 }
 
@@ -266,11 +267,16 @@ function submit(ArgRunDir, ArgKeys, ArgApply, ArgFlags) {
   });
   // what each decision relied on: the reminder itself and, for a duplicate, the one that stays.
   // due dates are left out: Sleuth moves them itself every time it re-posts a reminder.
+  if(chosen.some(ArgRow => ArgRow.action === 'cancel' && ArgRow.duplicateOf && chosen.some(ArgOther => ArgOther.key === ArgRow.duplicateOf)))
+    fail('the retained copy cannot also be edited in this submit');
   const relied = new Set(chosen.flatMap(ArgRow => ArgRow.action === 'cancel' && ArgRow.duplicateOf ? [ArgRow.key, ArgRow.duplicateOf] : [ArgRow.key]));
   // its own file per submit: two at once must not check each other's rows.
   const ExpectPath = path.join(ArgRunDir, `expect-${randomUUID()}.json`);
   WritePrivate(ExpectPath, run.rows.filter(ArgRow => relied.has(ArgRow.key))
-    .map(({ ReminderID, text, AssigneeIDs, GitHubUrls }) => ({ ReminderID, ReminderMessageText: text, AssigneeIDs, GitHubUrls })));
+    .map(ArgRow => ({
+      ReminderID: ArgRow.ReminderID, ReminderMessageText: ArgRow.text, AssigneeID: ArgRow.AssigneeID ?? null,
+      AssigneeIDs: ArgRow.AssigneeIDs, GitHubUrls: ArgRow.GitHubUrls,
+    })));
   const args = [
     '--workspace', run.workspace, '--expect', ExpectPath, '--reason', 'refine-reminders review', ...ArgFlags,
     ...chosen.flatMap(ArgRow => ArgRow.action === 'retitle' ? ['--retitle', `${ArgRow.ReminderID}=${ArgRow.NewTitle}`] : [`--${ArgRow.action}`, ArgRow.ReminderID]),

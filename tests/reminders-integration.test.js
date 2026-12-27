@@ -154,6 +154,100 @@ describe('RemindersModule integration via MockSlackApp', () => {
     await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
   });
 
+  test.each(['shared date', 'distinct dates', 'undated', 'partial failure', 'cancel'])('a real thread mention saves each task once (%s)', async ArgCase => {
+    const shared = ArgCase === 'shared date';
+    const undated = ArgCase === 'undated';
+    const partial = ArgCase === 'partial failure';
+    let FailNextRead = false;
+    let retried = false;
+    const changes = [];
+    const WorkspaceInfo = MakeWorkspaceInfo('task_proposal');
+    await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
+    const root = '1800000000.123456';
+    const request = { channel: 'C_GENERAL', user: 'U_REQUESTER', thread_ts: root };
+    const tasks = ['Send invoice', 'Check inventory'];
+    const owners = ['U12345678', 'U99999999'];
+    const MockProcess = jest.fn(async (ArgInput, ArgInstructions, ArgSchema) => {
+      if(ArgSchema.name === 'multi_task_extraction') return {
+        candidates: tasks.map((ArgTitle, ArgIndex) => ({
+          title: ArgTitle, taskIndex: ArgIndex + 1, sourceMessageNumbers: [1], sourceTs: ['bogus'], assigneeID: owners[ArgIndex],
+          deadline: shared || ArgIndex === 0 ? 'June 1 2099' : undated ? null : 'June 2 2099',
+          deadlineMessageNumber: ArgIndex && undated ? null : 2, deadlineResolution: ArgIndex && undated ? 'blank' : 'explicit', confidence: 'high',
+          flag: null, duplicateOpenReminderID: null,
+        })), rationale: 'two independent tasks'
+      };
+      if(ArgInput.includes('BASE DATE:')) return {
+        year: 2099, month: 6, day: ArgInput.includes('June 2 2099') ? 2 : 1, hour: 8, minute: 0, second: 0, rationale: 'explicit'
+      };
+      if(ArgInput.includes('existing_reminders')) {
+        if(partial && !retried) FailNextRead = true;
+        if(ArgCase === 'cancel') changes.push({ user: request.user, ts: '4102444800.000002', text: 'Cancel the inventory check' });
+        return { recommendation: 'schedule', rationale: 'distinct' };
+      }
+      throw new Error('unexpected second analysis');
+    });
+    MockWorkspaceAI.mockImplementation(() => ({
+      ProcessMessageWithJsonResponseAsync: MockProcess, ComplexModelName: 'gpt-4o', DefaultModelName: 'gpt-4o-mini'
+    }));
+    const SlackApp = new MockSlackApp({ WorkspaceInfo, ChannelIdsByName: { 'test-reminders': 'C_REMINDERS' },
+      ThreadMessagesById: { [`C_GENERAL:${root}`]: [
+        { user: request.user, ts: root, text: '<@U12345678> Send invoice, <@U99999999> Check inventory' },
+        { user: request.user, ts: '1800000100.123456', text: shared ? 'Both due June 1 2099' : undated ? 'Invoice due June 1 2099' : 'Invoice due June 1 2099, inventory due June 2 2099' }
+      ] } });
+    const ReadAsync = SlackApp.GetConversationMessagesAsync.bind(SlackApp);
+    SlackApp.GetConversationMessagesAsync = async (...ArgArgs) => {
+      if(FailNextRead) {
+        FailNextRead = false;
+        throw new Error('thread unavailable during dedup');
+      }
+      return [...await ReadAsync(...ArgArgs), ...changes];
+    };
+    const reminders = new RemindersModule(SlackApp);
+    await reminders.StartAsync(EmptyWorkspaceStats);
+    try {
+      const mention = (ArgText, ArgTs) => SlackApp.SimulateAppMentionAsync({ ...request, ts: ArgTs, text: `${SlackApp.AppMentionString} ${ArgText}` });
+      await mention('find tasks in this thread', '1800000200.123456');
+      const preview = SlackApp.SentMessages.at(-1)?.text;
+      expect(preview).toMatch(/Send invoice\n.*<@U12345678>.*Due Jun 1, 2099/);
+      expect(preview).toMatch(shared ? /Check inventory\n.*<@U99999999>.*Due Jun 1, 2099/
+        : undated ? /Check inventory\n.*<@U99999999>.*No deadline.*Needs date/
+        : /Check inventory\n.*<@U99999999>.*Due Jun 2, 2099/);
+      expect(reminders.GetAllReminders()).toHaveLength(0);
+      await mention('confirm', '4102444800.000001');
+      if(undated || partial || ArgCase === 'cancel') {
+        expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 1 reminder');
+        expect(reminders.GetAllReminders().map(ArgR => ArgR.AssigneeID)).toEqual([owners[0]]);
+        if(ArgCase === 'cancel') return;
+        if(undated) expect(SlackApp.SentMessages.at(-1)?.text).toContain('#2 Needs date');
+      } else expect(SlackApp.SentMessages.at(-1)?.text).toContain('Created 2 reminders');
+      const FirstID = reminders.GetAllReminders()[0].ReminderID;
+      retried = true;
+      await mention('find tasks in this thread', '4102444800.000002');
+      await mention('confirm', '4102444800.000003');
+      const records = JSON.parse(await fs.readFile(GetReminderRuntimePaths(WorkspaceInfo.WORKSPACE_NAME).remindersFilePath, 'utf8'));
+      expect(SlackApp.SentMessages.at(-1)?.text).toContain(partial ? 'Created 1 reminder' : 'Created 0 reminders');
+      expect(records).toHaveLength(undated ? 1 : 2);
+      expect(records.find(ArgR => ArgR.AssigneeID === owners[0]).ReminderID).toBe(FirstID);
+      for(const [index, title] of tasks.slice(0, records.length).entries()) {
+        const record = records.find(ArgR => ArgR.AssigneeID === owners[index]);
+        expect(record).toMatchObject({ OriginalMessageID: root, ShouldPostOn: `2099-06-0${shared ? 1 : index + 1}T15:00:00.000Z` });
+        expect(record.ReminderMessageText).toContain(title);
+        const saved = reminders.GetAllReminders().find(ArgR => ArgR.ReminderID === record.ReminderID);
+        const compact = await BuildCompactTextForReminder(SlackApp, saved, 'A');
+        const feedback = SlackApp.SentMessages.filter(ArgMsg => ArgMsg.metadata && ArgMsg.text.includes(title));
+        expect(feedback).toHaveLength(1);
+        for(const text of [compact, feedback[0].text]) {
+          expect(text).toContain(title);
+          expect(text).toContain(`<@${owners[index]}>`);
+          expect(text).toContain(`<!date^${Date.parse(record.ShouldPostOn) / 1000}^`);
+        }
+      }
+    } finally {
+      await reminders.StopAsync();
+      await CleanupReminderRuntimeFilesAsync(WorkspaceInfo.WORKSPACE_NAME);
+    }
+  });
+
   describe('show reminders', () => {
     test('show reminders posts empty-state message when queue is empty', async () => {
       const SlackApp = new MockSlackApp({ WorkspaceInfo: TestWorkspaceInfo });
@@ -3606,6 +3700,52 @@ describe('RemindersModule integration via MockSlackApp', () => {
         jest.useRealTimers();
       }
     });
+
+    test.each([true, false])('keeps one notification per topic and only its own effective month (%s)', async ArgSameTopic => {
+      const titles = ['Notify about the vendor service plan downgrade',
+        ArgSameTopic ? 'Tell them about the vendor service plan downgrade' : 'Tell them about the contract renewal'];
+      const r = await RunRepairCaseAsync('recipient_topics', null, {
+        Text: "Yes I'll tell them by tomorrow.",
+        Thread: [
+          { user: 'U_OTHER', text: 'The contract renewal is still pending.' },
+          { user: 'U_OTHER', text: 'We should downgrade the vendor service plan for April.' },
+          { user: 'U_OTHER', text: 'Should we tell them?' },
+        ],
+        Reminders: titles.map(ArgTitle => ({
+          actionable_language: "I'll tell them", scheduling_trigger: 'by tomorrow',
+          reminder_message: ArgTitle, context: '', owner: 'speaker', owner_mentions: [], object_ref: '', subtasks: [],
+        })),
+      });
+      expect(r.RepairCalls).toHaveLength(0);
+      expect(r.Stored).toHaveLength(1);
+      expect(r.DateCalls).toHaveLength(1);
+      expect(r.DateCalls[0]).toContain('by tomorrow');
+      expect(r.DateCalls[0]).not.toContain('April');
+      for(const text of [r.FeedbackText, r.Stored[0].ReminderMessageText]) {
+        const bullets = text.split('\n').filter(ArgLine => ArgLine.startsWith('• '));
+        expect(bullets).toHaveLength(ArgSameTopic ? 1 : 2);
+        expect(bullets[0]).toContain('vendor service plan downgrade for April');
+        if(!ArgSameTopic) expect(bullets[1]).toBe('• Tell them about the contract renewal');
+      }
+    });
+
+    test.each([', but the change is now for May instead', ' that the change was cancelled'])(
+      'does not restore the original month after a qualified reply (%s)', async ArgCorrection => {
+        const r = await RunRepairCaseAsync('recipient_revision', null, {
+          Text: "Yes I'll tell them by tomorrow" + ArgCorrection + '.',
+          Thread: [
+            { user: 'U_OTHER', text: 'We should change the renewal for April.' },
+            { user: 'U_OTHER', text: 'Should we tell them?' },
+          ],
+          Reminders: [{
+            actionable_language: "I'll tell them", scheduling_trigger: 'by tomorrow',
+            reminder_message: 'Notify about the renewal change', owner: 'speaker', owner_mentions: [],
+          }],
+        });
+        expect(r.FeedbackText).not.toContain('renewal change for April');
+        expect(r.Stored[0].ReminderMessageText).not.toContain('renewal change for April');
+      },
+    );
 
     test('a recipient commitment without an antecedent cannot accept an invented repair', async () => {
       const R = await RunRepairCaseAsync('recipient_no_context', {

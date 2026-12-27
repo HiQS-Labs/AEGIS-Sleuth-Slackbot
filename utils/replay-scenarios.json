@@ -201,6 +201,7 @@
       "text": "Yes I'll tell them by tomorrow."
     },
     "expect": {
+      "storedRecordCount": 1,
       "reminderCount": 1,
       "taskContains": [
         "vendor",

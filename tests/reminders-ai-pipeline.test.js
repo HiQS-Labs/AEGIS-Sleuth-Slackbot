@@ -90,6 +90,20 @@ describe('RemindersAIPipeline', () => {
       expect(Result.reminders[0].scheduling_trigger).toBe('this morning');
     });
 
+    it('uses only the live reply for direct asks after a model ignore', async () => {
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
+        recommendation: 'ignore', rationale: 'no task', reminders: []
+      });
+      const earlier = 'Please publish the report today.';
+      const LiveText = 'Please send the invoice tomorrow.';
+      const result = await Pipeline.AnalyzeMessageForRemindersAsync(earlier + '\n' + LiveText, { LiveText });
+      expect(result.reminders).toEqual([expect.objectContaining({
+        reminder_message: LiveText, actionable_language: LiveText, scheduling_trigger: 'tomorrow'
+      })]);
+      const reply = await Pipeline.AnalyzeMessageForRemindersAsync(earlier + '\nThanks', { LiveText: 'Thanks' });
+      expect(reply.reminders).toEqual([]);
+    });
+
     it('should not override the model ignore when the message uses bare "not" as negation', async () => {
       MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
         recommendation: 'ignore',
@@ -612,6 +626,49 @@ describe('RemindersAIPipeline', () => {
   });
 
   describe('ExtractDateWithGptAsync', () => {
+    it('measures three elapsed hours across spring forward for an urgent proposal', async () => {
+      const result = await Pipeline.ExtractDateWithGptAsync('asap', new Date('2026-03-08T08:30:00Z'));
+      expect(result.date.toISOString()).toBe('2026-03-08T11:30:00.000Z');
+    });
+
+    it.each([
+      ['March 15 2027 at 5 PM CET', 8, 16],
+      ['March 15 2027 at 7 PM EAT', 8, 16],
+      ['March 15 2027 at 5 PM Europe/Paris', 8, 16],
+      ['March 15 2027 at 5 PM Central European Time', 8, 16],
+      ['March 15 2027 at 17:00 +01:00', 8, 16],
+      ['March 15 2027 at 4 PM UTC', 8, 16],
+      ['March 15 2027 at 5 PM', 17, 0],
+      ['MON AT 8 AM', 8, 15],
+      ['2027-03-15 at 08:00', 8, 15],
+    ])('proposal zone handling across spring DST for %s', async (ArgPhrase, ArgBaseHour, ArgUtcHour) => {
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
+        year: 2027, month: 3, day: 15, hour: ArgBaseHour, minute: 0, second: 0, rationale: 'base-offset clock'
+      });
+      const result = await Pipeline.ExtractDateWithGptAsync(ArgPhrase, new Date('2027-03-12T17:00:00Z'));
+      expect(MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mock.calls[0][0]).toContain('BASE OFFSET: -480');
+      expect(result.date).toEqual(new Date(Date.UTC(2027, 2, ArgUtcHour === 0 ? 16 : 15, ArgUtcHour)));
+    });
+
+    it.each([['6 PM EAT', 8, 15], ['8 AM', 8, 16]])(
+      'proposal zone handling across fall DST for %s', async (ArgClock, ArgBaseHour, ArgUtcHour) => {
+        MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
+          year: 2027, month: 11, day: 8, hour: ArgBaseHour, minute: 0, second: 0, rationale: 'base-offset clock'
+        });
+        const result = await Pipeline.ExtractDateWithGptAsync(`November 8 2027 at ${ArgClock}`, new Date('2027-11-05T17:00:00Z'));
+        expect(result.date).toEqual(new Date(Date.UTC(2027, 10, 8, ArgUtcHour)));
+      }
+    );
+
+    it('keeps a historical proposal date through the spring DST transition without rolling forward', async () => {
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({
+        year: 2025, month: 3, day: 10, hour: 8, minute: 0, second: 0, rationale: 'Monday'
+      });
+      const result = await Pipeline.ExtractDateWithGptAsync('next week', new Date('2025-03-07T17:00:00Z'));
+      expect(MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mock.calls[0][0]).toContain('07 Mar 2025');
+      expect(result.date.toISOString()).toBe('2025-03-10T15:00:00.000Z');
+    });
+
     it('should extract a date from a scheduling trigger', async () => {
       const MockResponse = {
         year: 2026,
@@ -758,6 +815,15 @@ describe('RemindersAIPipeline', () => {
         expect(Instructions).toContain('If the `BASE DATE` is a `Friday`, `Saturday` or `Sunday`, use `3 hours` after the `BASE DATE`');
         expect(Instructions).toContain("must never take the `BASE DATE`'s own `8 AM` when that is already earlier than the `BASE DATE`");
         expect(Instructions).toContain("must not resolve to the `BASE DATE`'s own `8 AM` when that is already past");
+      });
+
+      it('gives the date extractor rules for "asap" and "end of day"', () => {
+        const InstructionsPath = path.join(__dirname, '..', 'data', 'static', 'ai', 'date-extraction-instructions.md');
+        const instructions = fs.readFileSync(InstructionsPath, 'utf8');
+
+        expect(instructions).toContain('Treat `asap` and `as soon as possible` the same as `today`: `3 hours` after the `BASE DATE`');
+        expect(instructions).toContain('Treat `end of day`, `EOD`, `close of business` and `COB` as `5 PM`, never the `8 AM` default');
+        expect(instructions).toContain('If the `BASE DATE` is already at or past `5 PM`, use `3 hours` after the `BASE DATE` instead');
       });
     });
 
@@ -976,6 +1042,15 @@ describe('RemindersAIPipeline', () => {
   });
 
   describe('CheckForDuplicateReminderAsync', () => {
+    it('checks the task before rejecting a second proposal beside a legacy reminder', async () => {
+      const first = { ReminderID: 'old', OriginalChannelID: 'C1', OriginalMessageID: '10.1', ReminderMessageText: 'Send invoice' };
+      GetPendingRemindersMock.mockReturnValue([first]);
+      MockWorkspaceAI.ProcessMessageWithJsonResponseAsync.mockResolvedValue({ recommendation: 'schedule', rationale: 'different tasks' });
+      const check = ArgConfirmedTask => Pipeline.CheckForDuplicateReminderAsync({ ...first, ReminderID: 'new', ConfirmedTask: ArgConfirmedTask });
+      expect(await check('send invoice')).toMatchObject({ recommendation: 'ignore', matched_by: 'message_id' });
+      expect(await check('check inventory')).toMatchObject({ recommendation: 'schedule', matched_by: 'semantic' });
+    });
+
     it('should return schedule when no existing reminders', async () => {
       GetPendingRemindersMock.mockReturnValue([]);
 

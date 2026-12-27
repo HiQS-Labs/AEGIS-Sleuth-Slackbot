@@ -68,8 +68,8 @@ describe('GH-44 Phase 3 — reminder analysis emits decision-corpus records', ()
       decision: 'reminder-analysis',
       outcome: DecisionOutcome.Ok,
       mode: 'shadow',
-      promptVersion: 'reminders-v1',
-      schemaVersion: 'reminders-schema-v1',
+      promptVersion: 'reminders-v2',
+      schemaVersion: 'reminders-schema-v2',
       workspace: 'ws1',
     });
 
@@ -165,13 +165,38 @@ describe('GH-44 Phase 4 — thread multi-task extraction through the chokepoint'
     expect(Rows[0]).toMatchObject({
       decision: 'multi-task-extraction',
       outcome: DecisionOutcome.Ok,
-      promptVersion: 'multi-task-v2',
-      schemaVersion: 'multi-task-schema-v1',
+      promptVersion: 'multi-task-v5',
+      schemaVersion: 'multi-task-schema-v2',
       modelName: 'complex-model-x',
     });
     expect(Rows[0].debugFacts).toEqual({
       candidateCount: 2, highConfidence: 1, lowConfidence: 1, flagged: 1, duplicatesOfOpenReminders: 1,
     });
+  });
+
+  test('a withdrawn deadline cannot survive a blank resolution', async () => {
+    const task = { ...ThreadResponse.candidates[0], deadlineMessageNumber: 2, deadlineResolution: 'blank' };
+    const pipeline = MakePipeline(MakeWorkspaceAI({ candidates: [task], rationale: 'deferred' }));
+    const result = await pipeline.ExtractMultiTaskCandidatesAsync(Thread, null, [], []);
+    expect(result.candidates[0]).toMatchObject({ deadline: null, deadlineMessageNumber: null, deadlineTs: null });
+  });
+
+  test('a partial day cannot supply the deadline of a proposed task', async () => {
+    const task = { ...ThreadResponse.candidates[0], deadline: 'Dec 3', deadlineMessageNumber: 1 };
+    const pipeline = MakePipeline(MakeWorkspaceAI({ candidates: [task], rationale: 'deadline' }));
+    const { candidates } = await pipeline.ExtractMultiTaskCandidatesAsync([{ ...Thread[0], text: 'due Dec 31' }], null, [], []);
+    expect(candidates[0].deadlineTs).toBeNull();
+  });
+
+  test('source numbers bind the action and the exact deadline quote to independent Slack timestamps', async () => {
+    const task = { ...ThreadResponse.candidates[0], sourceMessageNumbers: [1], sourceTs: ['fake'], deadlineMessageNumber: 2 };
+    const pipeline = MakePipeline(MakeWorkspaceAI({ candidates: [task, { ...task, deadlineMessageNumber: 1 },
+      { ...task, deadline: 'next year' }, { ...task, sourceMessageNumbers: [99] }], rationale: 'requests' }));
+    const { candidates } = await pipeline.ExtractMultiTaskCandidatesAsync(Thread, null, [], []);
+    expect(candidates[0]).toMatchObject({ sourceTs: ['1.0'], deadlineTs: '2.0' });
+    expect(candidates[1].deadlineTs).toBeNull();
+    expect(candidates[2].deadlineTs).toBeNull();
+    expect(candidates[3].sourceTs).toEqual([]);
   });
 
   test('the complex model is actually used — asserted on the call, not assumed', async () => {

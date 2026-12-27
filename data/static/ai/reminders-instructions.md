@@ -78,7 +78,7 @@ The overall flow of your tasks when given a message is:
 
 The JSON output must be generated as follows:
 - `recommendation`: string property should have the value `schedule` or the value `ignore` based on rules defined above.
-- `rationale`: string property should contain a detailed explanation of how you arrived at your recommendation.
+- `rationale`: give brief evidence from the message for the recommendation and the count of distinct actions.
 - `reminders`: array of objects where each object contains details needed to schedule a reminder for actionable items:
   - If the `recommendation` is `ignore` then this array should be empty.
   - If the `recommendation` is`schedule` then this array should contain one or more objects with the following properties:
@@ -130,9 +130,8 @@ The JSON output must be generated as follows:
          - Example: the messages above produce two objects — `Take the car` and `Bring the cooler` —
            both with `scheduling_trigger` `tomorrow`.
          - Cover EVERY earlier task the reference points at, not a subset. `all of the above` with
-           three earlier tasks means three objects; returning two silently loses one. When the
-           context is numbered, `all of the above` means every numbered line — count them and
-           return that many objects.
+           three applicable tasks means three objects. Count the actions, excluding background
+           statements, questions about the same action and repeated mentions.
          - Do NOT also return the referring sentence itself as its own object. `can you do all of
            the above tomorrow?` is the pointer, not a fourth task.
        - If the earlier messages do not actually name a task, prefer `ignore` over inventing one.
@@ -170,3 +169,8 @@ The JSON output must be generated as follows:
        - Include only IDs that appear verbatim as `<@U…>` in the message, and only those in the clause carrying the commitment — not every mention in the message.
        - Example: given `<@U123> please deploy tomorrow, cc <@U456>`, `owner_mentions` is `["U123"]`.
        - **Never invent a user ID.** An ID not present in the source will be discarded.
+
+Final check for a reply with numbered earlier messages. In the rationale, identify the live ask or commitment, the actions it actually refers to, and the number of reminders required. Only the live reply supplies the scheduling trigger. Return exactly one object per distinct action. Never also return a summary or duplicate.
+
+- A direct request to do all the earlier tasks at a stated time is actionable. For example, given an unrelated plan for next month, then two instructions to one person to print labels and pack boxes, “Can you do all of the above on Monday?” schedules exactly “Print labels” and “Pack boxes”. “I'll handle both on Monday” does the same. Each title names just one of the two actions.
+- Telling someone about a change is ONE action. Resolve the recipient from the thread and preserve the effective month of the change in the title. For example, “The supplier renewal moves to July”, “Should we let them know?”, “I'll tell them by Tuesday” gives only “Tell the supplier about the July renewal change”. Its trigger is “by Tuesday”. The earlier question and the reply describe the same notification. Return a single array entry with the resolved title. Exclude alternate phrasings, even if one refers to the recipient by pronoun.
