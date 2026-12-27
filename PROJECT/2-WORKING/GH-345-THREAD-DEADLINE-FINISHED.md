@@ -4,7 +4,7 @@ gh_issue: 345
 source: https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/345
 status: In Progress
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 owner: Claude
 goal: When someone asks for the tasks in a thread, the list has the work still open at the end, with the deadlines people stated.
 doc_type: bugfix
@@ -21,7 +21,7 @@ related: [340, 342, 344]
 
 | What was just completed | What's next |
 |---|---|
-| Two wording attempts measured; Codex escalated the scoring rule in round 3 | Stopped. Operator decides how old relative dates should be handled |
+| Rechecked the held PRs, saved scores and confirmation path on Dec 27 | [Batch checklist](#batch-checklist) drafted. Settle the two policies and review a revised plan before changing code. |
 
 ## Issue
 
@@ -164,3 +164,51 @@ The prompt text of attempt 2 is saved on this branch as unqualified work in prog
 ## Checkout manifest
 
 - Task clone `gh345-thread-deadline-finished`, created 2026-12-26 from `origin/development` at `fdad643`.
+
+## Batch checklist
+
+**Dec 27 planning checkpoint.** The operator asked for one sweep using Advance, with no individual merges or deployments. The goal is to account for each request from the original message through the saved reminder. This draft covers the wider batch. The earlier #345 scope, failed review and two spent wording attempts remain on record. No new attempt is authorized by this draft.
+
+### Verified starting point
+
+- [x] Check the actual release boundary. [#343](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/pull/343) promotes development `fdad643` to main `b014506`. It includes #337, #341 and #342. [#344](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/pull/344) targets development at `872d025` on its feature branch. Both had passing test workflows and open review threads. #345 is local WIP `be83bc9`, with no qualifying result.
+- [x] Recompute the independent-label results above from saved outputs. All four sets of 26 runs agree with the recorded totals. No new model calls or fresh threads used.
+- [x] Run the handler, decision capture, integration, bulk edit and refinement suites on `872d025` (262 passed). A separate, isolated call to the duplicate checker returned `ignore / message_id` for different tasks and different owners sharing one source message. This proves the collision at that check. Reproduce through confirmation before attributing a particular lost task to it.
+
+### 1. Agree on expected outcomes before implementation
+
+- [ ] **Date policy, proposed.** Keep the quoted timing and identify the specific message that last set it. Resolve relative words against that timestamp in the workspace time zone, respecting explicit zones. Show the actual date in the preview. If it has passed, show “was due Dec 3” and hold for a new date. If no date was given, keep it blank and explain how to add one. Never silently roll forward or create a reminder from an expired phrase still in the title. Recheck elapsed deadlines at confirmation.
+- [ ] **Ownership policy, proposed.** Show the effective owner, including a configured default. Mark truly unassigned work “needs owner” and skip it until assigned. Let the ready items proceed. Explain how to name an owner and rescan. Confirming a list must never silently assign work to the confirmer.
+- [ ] Review the expanded design and fix the scorecard before new runs. Define the new scope and review budget explicitly after the escalation. Retain the original labels, thresholds and failure history. No model, effort or workspace setting changes in this batch.
+
+### 2. Cover the whole path with regression cases
+
+- [ ] **Source and task state.** Compare source, title, owner, deadline and final state per task. Test done, answered, cancelled, replaced, acknowledged, partially done, reopened, ambiguous and all-done work. Verify late corrections, long threads, pagination, missing context and repeated requests. Keep uncertain work visible with a reason. Check the unused completion-history input separately before treating it as evidence.
+- [ ] **Dates.** Check the raw phrase, message number and timestamp against the transcript. A later message may supply the date for an earlier task. Cover today, tonight, tomorrow, next week, ASAP and its long form, EOD/COB, same weekday, before and after 5 PM, midnight, daylight saving, amended or withdrawn dates and client defaults. Keep loose timing separate from absent timing. Verify normal message detection and negative cases alongside thread confirmation.
+- [ ] **Confirmation.** Test two tasks from one message with different owners and dates, a genuine duplicate, and two tasks with only one deadline. Preserve both distinct tasks and their real source links. Preserve duplicate protection on retries and normal messages. Verify the preview, immediate feedback, saved record and later digest agree after the second analysis. Show created, skipped and failed items with reasons, without exposing internal IDs.
+- [ ] **Stale lists.** A newer empty scan currently returns before replacing the old proposal. Test empty, failed, overlapping and repeated scans, failed preview posting, edits after preview, double confirm, partial failure and retry. Only the latest successfully shown, still valid proposal can schedule work once. Check isolation across threads, channels and workspaces.
+- [ ] **Operator cleanup in #343.** Rehearse a dry run against fixtures. Compare proposed wording to the originating message. Require evidence for closure beyond repeated bot text. Change an owner or title between review and write, then remove the retained copy of a duplicate. Verify the operator path refuses unsafe edits at write time, including changes to the retained copy. The current `--expect` check compares a downloaded snapshot. Cover the existing bot version checks too. Address the comment style finding and verify #344’s spelled-out ASAP fix before resolving reviews. No live reminder edits.
+
+### 3. Qualify one candidate
+
+- [ ] **Validate scoring first.** A local negative control showed a missing undated item earns undated credit. One output referencing two source messages can also earn two task hits. Neither condition occurred in the four saved sets. Each attempt-two model did have three cases with multiple candidates matching a labelled task. Adjudicate those matches blind and test missing, split, merged, swapped, invented and duplicate answers. Score verbatim evidence separately from the resulting calendar time.
+- [ ] **Repeat the fixed comparison.** Run the same 13 threads twice per model. For each model require at least 29/30 open, 13/14 stated dates on the correct task, 12/12 undated, zero invented dates, no lost owners on matched tasks and no repeated miss. Cap finished items at 37 for Haiku 5.5 and 40 for Sonnet 5. Require at least 42/44 synthetic results per model with no case failing twice. Report every miss and the unassigned share. The earlier stop remains in force until the revised plan passes review.
+- [ ] **Independent holdout.** Freeze the candidate before opening at least 12 unused threads. Compare against baseline on Sonnet 5 using the two blind reviewers and win rule above. Reject more missed open work or more finished items. Record deadline and owner failures separately. Never tune on the holdout. Revisit model selection separately using [#340](https://github.com/HiQS-Labs/AEGIS-Sleuth-Slackbot/issues/340).
+- [ ] **Combined verification.** In isolation, integrate the exact intended changes once, including #344 and the reviewed successor to #345. Inspect the full diff against main. Check version, lockfile and latest changelog together at release preparation. Run build, full tests, AI and command validators, FSM, pipeline, isolation, rendering, tone, secret scan, PDDA, deterministic replay and authorized real-model replays. Reintroduce each defect to prove its test fails. Record the candidate tree, scores, review dispositions, rollback revision and any remaining risks in one go/no-go report. Stop on material drift.
+
+### 4. Release only after approval
+
+- [ ] Prefer one reviewed integration PR into development so intermediate fixes do not each trigger a dev deploy. Keep #343 on hold. Its head follows development, so earlier checks and release text will go stale. Reconcile overlapping PRs, preserve their original descriptions and document the actual release contents. Require explicit approval and verified, reported backup ZIPs before any server write, including an automatic deployment.
+- [ ] After authorized integration, check development CI and read-only health. If separately authorized, exercise the Slack flow from a local client in the test workspace. Recheck the exact promotion diff, release version and all reviews on #343. Promote by merge commit only with approval. Treat production deployment as a separate approval with fresh verified backups, read-only verification and rollback criteria. Keep live cleanup and model changes separate.
+
+**Advance handback** — Planning complete, 3 of 3 outcomes verified. No timer or pending run. Implementation remains stopped. Retain this clone for its local-only work. Reconcile any new issue intake with existing reports before publishing.
+
+## Approved batch direction, 2026-12-27
+
+The operator approved the sweep, including “Needs owner” and “Was due Dec 3”. This section supersedes the planning hold and narrower non-goals for this batch. Retain the prior escalation and all failed measurements. Use Sonnet 5.5 at its API default in place of Sonnet 5 for testing, with fresh baseline measurements at the same token rates. Keep Haiku 5.5 medium. Apply the same fixed gates above including the 40 finished-item ceiling for the replacement model and verify the improvement against its own baseline. No production model changes, release, merge or deploy. The two old wording attempts are spent. This is a source-aware implementation, with a frozen scoring contract and independent QA before publication.
+
+1. Include the two #344 commits in this candidate. In RemindersAIPipeline keep the open-task rules, version the prompt and require a deadline source number for stated dates. Validate against numbered Slack messages and derive timestamps from those messages. Verify the quoted time belongs to that source. Resolve once at proposal time using the existing date extractor with an optional source clock and no roll-forward or jitter. Check DST and explicit zones. Fail closed on invalid references, elapsed dates, missing dates or owners. Keep the original date phrase separate for scoring. Test against the agreed labels with missing and ambiguous matches accounted for.
+2. In RemindersAppMentionHandler show effective owners, overdue dates and concrete future dates. Invalidate older proposals before scanning. Fence overlapping async calls by proposal identity, consume once, check current human thread contents and deadline before scheduling, and explain skips. Test failed post, changed source, retry, blank title, duplicate and empty results. Avoid identifiers in output.
+3. Pass reviewed fields as optional context through the existing injected TryScheduleRemindersAsync gateway. Keep the existing factory, duplicate check, queue, feedback and snooze contracts. Prevent another interpretation from changing the confirmed task, date or owner. Distinguish different reviewed tasks sharing a real source timestamp while retaining duplicate suppression on retry. Verify stored record, posted feedback and digest on local fixtures. No change to ordinary messages beyond #344.
+4. For operator refinement, pass a minimal expected snapshot to the existing bulk route, validate before edits including retained duplicates and reject stale values at the mutation boundary. Check races across awaits, stale dependent actions and existing principal version behavior. Avoid a new API or writer. Cover the operator client, server and stale fixtures.
+5. Apply the combined checks above, record any inconclusive result and retain the branch until verified. Revert the batch to undo it. No framework, new storage service, new model setting or automatic retry loop. The earlier prompt-only solution failed because neither the date origin nor the confirmation contract was preserved.
