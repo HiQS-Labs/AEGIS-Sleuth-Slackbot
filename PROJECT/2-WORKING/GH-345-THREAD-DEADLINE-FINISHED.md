@@ -21,7 +21,7 @@ related: [340, 342, 344]
 
 | What was just completed | What's next |
 |---|---|
-| Implemented the local batch and ran the fixed cases, unseen threads, smoke and regression checks | **Hold**. [Qualification results](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md) show more missed open work on unseen threads. Preserve this candidate and use fresh cases for the next evaluation. |
+| Rechecked deadlines by action and verified recovery from partial failures | **Hold**. [Qualification results](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md) show two lost task deadlines and a failed notification replay. The new holdout remains unused. |
 
 ## Issue
 
@@ -177,8 +177,8 @@ The prompt text of attempt 2 is saved on this branch as unqualified work in prog
 
 ### 1. Agree on expected outcomes before implementation
 
-- [ ] **Date policy, proposed.** Keep the quoted timing and identify the specific message that last set it. Resolve relative words against that timestamp in the workspace time zone, respecting explicit zones. Show the actual date in the preview. If it has passed, show “was due Dec 3” and hold for a new date. If no date was given, keep it blank and explain how to add one. Never silently roll forward or create a reminder from an expired phrase still in the title. Recheck elapsed deadlines at confirmation.
-- [ ] **Ownership policy, proposed.** Show the effective owner, including a configured default. Mark truly unassigned work “needs owner” and skip it until assigned. Let the ready items proceed. Explain how to name an owner and rescan. Confirming a list must never silently assign work to the confirmer.
+- [x] **Approved date policy.** Keep the quoted timing and identify the specific message that last set it. Resolve relative words against that timestamp in the workspace time zone, respecting explicit zones. Show the actual date in the preview. If it has passed, show “Was due Dec 3” and hold for a new date. If no date was given, keep it blank and explain how to add one. Never silently roll forward or create a reminder from an expired phrase still in the title. Recheck elapsed deadlines at confirmation.
+- [x] **Approved ownership policy.** Show the effective owner, including a configured default. Mark truly unassigned work “Needs owner” and skip it until assigned. Let the ready items proceed. Explain how to name an owner and rescan. Confirming a list must never silently assign work to the confirmer.
 - [ ] Review the expanded design and fix the scorecard before new runs. Define the new scope and review budget explicitly after the escalation. Retain the original labels, thresholds and failure history. No model, effort or workspace setting changes in this batch.
 
 ### 2. Cover the whole path with regression cases
@@ -220,3 +220,21 @@ The later operator approval supersedes the planning-only checkpoint. The expande
 The implementation review identified four cases. A legacy task on the same message now gets a content comparison. The gateway rechecks thread state after asynchronous duplicate analysis. Quoted deadlines require complete tokens. Elapsed hours use the source instant through daylight saving transitions. All four have regression tests.
 
 **Qualification failed.** See the [test record](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md). Preserve all threshold and review history. The new holdout is spent. A subsequent iteration needs stronger open-task recall without restoring finished tasks, a separate review of ownership errors, a new unseen set, and two independent reviews. The older ordinary-message replay failures also remain open. Preserve the task clone for its local commits. No release qualification, PR publication, automatic restart or timer.
+
+## Authorized continuation, Dec 27
+
+The operator's Dec 27 request for Astra low and Advance until completion resumes this batch under the prior test approvals. The goal is one independently qualified candidate. Hold merges, deployments, live cleanup and model changes. No scheduled check-ins. Preserve prior attempts and thresholds. The first independent evaluation failed on missed work. The new work concerns distinct action coverage, including references to several tasks, and safe retries. Keep the two spent wording-only attempts closed. Verify the original deadline and owner gates with unique task matches before any fresh comparison. Compare on 12 unused cases drawn by the existing hash order, taking all ten remaining with six or more human messages first, then the longest remaining cases with at least four. Exclude earlier benchmark roots and secret matches as before. Freeze before inspecting the new cases. No further tuning on blind cases.
+
+
+### Terminal checkpoint for this Advance run
+
+**Repair budget exhausted, release on hold.** The operator requested completion mode. Three diagnosis, repair and verification rounds have been used for the action coverage and ordinary reply failures. No automatic continuation, timer, pending review or additional round is armed. Earlier failed assessments remain in force. See the [test record](../../TESTS-RESULTS/2026-12-27+GH-345/RESULTS.md) for the corrected first blind review and current evidence.
+
+- [x] Reconcile the completed second review and identify where missed actions disappeared. The earlier holdout is spent.
+- [x] Verify distinct owners and deadlines on one message, undated work, cancellation, a failed thread read, partial success and retry through local Slack fixtures, saved records, feedback and compact display.
+- [x] Match labelled actions individually in a blinded review. Count a candidate once. Keep the limitations on partial matches visible.
+- [x] Verify the local build, suite, validators, decision replay and the two new negative controls on the pre-change source.
+- [ ] Qualify both models. Haiku lost the deadline on the same action twice. Keep the notification replay failure open as well.
+- [ ] Only after the fixed gates pass, run the fresh blind comparison, final QA and batch release review. No model selection or release authorization is implied.
+
+Retain the task clone with local-only work at implementation commit `4bf87c6`. The next design decision is how to preserve the relationship between a named task and a separate status or timing clause, and how to represent one notification about a dated change without duplication. Keep the existing gates. No additional wording attempts are authorized under this run.
